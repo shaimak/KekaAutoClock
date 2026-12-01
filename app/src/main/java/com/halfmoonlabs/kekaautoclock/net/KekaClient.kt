@@ -68,6 +68,26 @@ class KekaClient(private val prefs: Prefs) {
         }
     }
 
+    /** Upcoming non-floater holiday dates "yyyy-MM-dd", or null if it couldn't fetch. */
+    fun fetchHolidays(): List<String>? {
+        ensureFreshToken()
+        return try {
+            val arr = get("${prefs.baseUrl}/k/dashboard/api/dashboard/holidays")
+                ?.optJSONArray("data") ?: return null
+            val today = java.time.LocalDate.now().toString()
+            val out = mutableListOf<String>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (o.optBoolean("isFloater", false)) continue // floaters are optional, not days off by default
+                val d = o.optString("date").take(10)
+                if (d.length == 10 && d >= today) out.add(d)
+            }
+            out.distinct()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private fun ensureFreshToken() {
         val exp = Jwt.expiryMs(prefs.accessToken) ?: return
         if (exp <= System.currentTimeMillis() + 60_000) refreshToken()

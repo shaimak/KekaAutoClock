@@ -7,6 +7,7 @@ import com.halfmoonlabs.kekaautoclock.Prefs
 import com.halfmoonlabs.kekaautoclock.net.KekaClient
 import com.halfmoonlabs.kekaautoclock.notify.Notifier
 import com.halfmoonlabs.kekaautoclock.schedule.Scheduler
+import com.halfmoonlabs.kekaautoclock.widget.KekaWidget
 
 /**
  * Does one punch: calls Keka's API (status check, then clock in/out), notifies the
@@ -27,10 +28,21 @@ class ClockService : Service() {
             } catch (e: Exception) {
                 "failed"
             }
-            Prefs(ctx).lastResult = "$action|$result|${System.currentTimeMillis()}"
-            Prefs(ctx).addRun(action, result)
+            val p = Prefs(ctx)
+            p.lastResult = "$action|$result|${System.currentTimeMillis()}"
+            p.addRun(action, result)
+            p.lastClockedIn = when (result) {
+                "clocked_in", "already_in" -> 1
+                "clocked_out", "already_out" -> 0
+                else -> p.lastClockedIn
+            }
             Notifier.result(ctx, action, result)
+            KekaWidget.refresh(ctx)
             Scheduler.scheduleNext(ctx)
+            // Keep the holiday list current without extra wake-ups (runs at most twice a weekday).
+            if (p.skipHolidays) KekaClient(p).fetchHolidays()?.let {
+                p.holidayDates = it.toSet(); p.holidaysSyncedAt = System.currentTimeMillis()
+            }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }.start()

@@ -65,6 +65,7 @@ object Scheduler {
         for (d in 0..8L) {
             val date = now.toLocalDate().plusDays(d)
             if (p.weekdaysOnly && (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY)) continue
+            if (p.isHoliday(date)) continue
             val offset = p.offsetFor("$date|$target", p.varianceMin)
             val candidate = date.atTime(t).plusMinutes(offset.toLong())
             if (candidate.isAfter(now.plusSeconds(30))) {

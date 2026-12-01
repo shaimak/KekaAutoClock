@@ -47,6 +47,27 @@ class Prefs(context: Context) {
 
     fun isSkippedToday(): Boolean = skipDate == LocalDate.now().toString()
 
+    // --- holidays (auto-skip) ---
+    var skipHolidays: Boolean
+        get() = sp.getBoolean("skipHolidays", false)
+        set(v) = sp.edit().putBoolean("skipHolidays", v).apply()
+
+    /** Upcoming holiday dates "yyyy-MM-dd" to auto-skip. */
+    var holidayDates: Set<String>
+        get() = sp.getString("holidayDates", "")!!.split("\n").filter { it.isNotBlank() }.toSet()
+        set(v) = sp.edit().putString("holidayDates", v.joinToString("\n")).apply()
+
+    var holidaysSyncedAt: Long
+        get() = sp.getLong("holidaysSyncedAt", 0L)
+        set(v) = sp.edit().putLong("holidaysSyncedAt", v).apply()
+
+    fun isHoliday(date: LocalDate): Boolean = skipHolidays && holidayDates.contains(date.toString())
+
+    /** Last known clock state, for the home-screen widget: -1 unknown, 0 out, 1 in. */
+    var lastClockedIn: Int
+        get() = sp.getInt("lastClockedIn", -1)
+        set(v) = sp.edit().putInt("lastClockedIn", v).apply()
+
     var nextInAt: Long
         get() = sp.getLong("nextInAt", 0L)
         set(v) = sp.edit().putLong("nextInAt", v).apply()

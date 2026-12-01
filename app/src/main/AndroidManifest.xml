@@ -53,5 +53,18 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".widget.KekaWidget"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.halfmoonlabs.kekaautoclock.WIDGET_IN" />
+                <action android:name="com.halfmoonlabs.kekaautoclock.WIDGET_OUT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/keka_widget_info" />
+        </receiver>
+
     </application>
 </manifest>

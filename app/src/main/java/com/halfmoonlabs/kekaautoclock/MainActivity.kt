@@ -99,6 +99,8 @@ class MainActivity : ComponentActivity() {
         var outTarget by remember { mutableStateOf(prefs.outTarget) }
         var variance by remember { mutableStateOf(prefs.varianceMin.toString()) }
         var comment by remember { mutableStateOf(prefs.comment) }
+        var skipHolidays by remember(tick) { mutableStateOf(prefs.skipHolidays) }
+        var holidayCount by remember(tick) { mutableStateOf(prefs.holidayDates.size) }
         var menuOpen by remember { mutableStateOf(false) }
         var aboutOpen by remember { mutableStateOf(false) }
         var runsOpen by remember { mutableStateOf(false) }
@@ -191,6 +193,19 @@ class MainActivity : ComponentActivity() {
                 ) {
                     StatusCard(signedIn, enabled, live, prefs)
 
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { runNow(ClockService.ACTION_IN) },
+                            colors = ButtonDefaults.buttonColors(containerColor = KekaMint, contentColor = Color.White),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Clock in now") }
+                        Button(
+                            onClick = { runNow(ClockService.ACTION_OUT) },
+                            colors = ButtonDefaults.buttonColors(containerColor = KekaDanger, contentColor = Color.White),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Clock out now") }
+                    }
+
                     HealthPanel(signedIn)
 
                     Section {
@@ -214,6 +229,24 @@ class MainActivity : ComponentActivity() {
                             if (skipped) "On. Turns off again tomorrow" else "For a holiday or a day off", skipped
                         ) {
                             skipped = it; prefs.skipDate = if (it) LocalDate.now().toString() else ""
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        SwitchRow(
+                            "Skip holidays",
+                            when {
+                                !skipHolidays -> "Skip company holidays automatically"
+                                holidayCount > 0 -> "On. $holidayCount upcoming holidays synced"
+                                else -> "On. Syncing holidays"
+                            },
+                            skipHolidays
+                        ) {
+                            skipHolidays = it; prefs.skipHolidays = it
+                            if (it) {
+                                scope.launch { snackbar.showSnackbar("Syncing holidays") }
+                                syncHolidays { msg ->
+                                    scope.launch { tick++; snackbar.showSnackbar(msg) }
+                                }
+                            } else Scheduler.scheduleNext(ctx)
                         }
                     }
 
@@ -249,18 +282,6 @@ class MainActivity : ComponentActivity() {
                         Text("Added when you clock in", fontSize = 12.sp, color = KekaGreyText,
                             modifier = Modifier.padding(top = 4.dp))
                     }
-
-                    Button(
-                        onClick = { runNow(ClockService.ACTION_IN) },
-                        colors = ButtonDefaults.buttonColors(containerColor = KekaMint, contentColor = Color.White),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Clock in now") }
-
-                    Button(
-                        onClick = { runNow(ClockService.ACTION_OUT) },
-                        colors = ButtonDefaults.buttonColors(containerColor = KekaDanger, contentColor = Color.White),
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Clock out now") }
 
                     OutlinedButton(
                         onClick = { startActivity(Intent(ctx, LoginActivity::class.java)) },
@@ -508,6 +529,23 @@ class MainActivity : ComponentActivity() {
         ContextCompat.startForegroundService(
             this, Intent(this, ClockService::class.java).putExtra(ClockService.EXTRA_ACTION, action)
         )
+    }
+
+    /** Fetch upcoming holidays off the main thread, store them, and re-arm the alarms. */
+    private fun syncHolidays(onDone: (String) -> Unit) {
+        Thread {
+            val prefs = Prefs(this)
+            val dates = KekaClient(prefs).fetchHolidays()
+            val msg = if (dates == null) {
+                "Couldn't sync holidays. Try again."
+            } else {
+                prefs.holidayDates = dates.toSet()
+                prefs.holidaysSyncedAt = System.currentTimeMillis()
+                Scheduler.scheduleNext(this)
+                "Synced ${dates.size} upcoming holidays"
+            }
+            runOnUiThread { onDone(msg) }
+        }.start()
     }
 
     private fun appVersion(): String =
