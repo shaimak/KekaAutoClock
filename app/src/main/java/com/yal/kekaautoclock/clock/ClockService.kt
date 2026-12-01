@@ -28,6 +28,7 @@ class ClockService : Service() {
                 "failed"
             }
             Prefs(ctx).lastResult = "$action|$result|${System.currentTimeMillis()}"
+            Prefs(ctx).addRun(action, result)
             Notifier.result(ctx, action, result)
             Scheduler.scheduleNext(ctx)
             stopForeground(STOP_FOREGROUND_REMOVE)

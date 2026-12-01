@@ -30,6 +30,8 @@ Turning off battery optimization does **not** make the app run in the background
 
 Download the APK from this repo's **Releases** on your phone and install it (allow "install unknown apps" once). No building needed.
 
+Coming from an older build? It was signed with a different key, so uninstall the old one first, then install the new APK.
+
 **First run (~2 min):** Sign in to Keka → Allow background running (battery) → set your target times, variance and comment. Use **Clock in now / Clock out now** to test it once.
 
 ## Build it yourself (optional)
@@ -52,5 +54,9 @@ _The API + token-refresh approach was learned from [yshplsngh/auto-keka](https:/
 - **"You didn't clock out" reminder** when paused/off but still clocked in.
 - Home-screen **widget** for one-tap clock in/out.
 
+## Privacy
+
+The app collects nothing and sends nothing anywhere except Keka's own web pages. Your sign in stays on your phone. See [PRIVACY.md](PRIVACY.md).
+
 ## License
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

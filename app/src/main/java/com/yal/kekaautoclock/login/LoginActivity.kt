@@ -7,12 +7,15 @@ import android.os.Bundle
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
+import android.graphics.Color
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.yal.kekaautoclock.Prefs
 import com.yal.kekaautoclock.net.Jwt
 import com.yal.kekaautoclock.schedule.Scheduler
@@ -32,8 +35,20 @@ class LoginActivity : Activity() {
         super.onCreate(savedInstanceState)
         val prefs = Prefs(this)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+        }
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(24, 24, 24, 24)
+        }
+        // Keep the URL bar clear of the status bar.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val top = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            bar.setPadding(24, top + 24, 24, 24)
+            insets
+        }
         val urlField = EditText(this).apply {
             setText(prefs.baseUrl.ifBlank { "https://app.keka.com" })
             setSingleLine(true)

@@ -1,7 +1,9 @@
 package com.yal.kekaautoclock
 
 import android.content.Context
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.random.Random
 
 /** All settings, tokens and small state in one place. */
@@ -52,6 +54,29 @@ class Prefs(context: Context) {
     var lastResult: String
         get() = sp.getString("lastResult", "")!!
         set(v) = sp.edit().putString("lastResult", v).apply()
+
+    /** Recent runs, newest first, max 10. Each entry "IN|clocked_in|<epochMillis>". */
+    val runs: List<String>
+        get() = sp.getString("runs", "")!!.split("\n").filter { it.isNotBlank() }
+
+    fun addRun(action: String, result: String) {
+        val entry = "$action|$result|${System.currentTimeMillis()}"
+        val kept = (listOf(entry) + runs).take(10)
+        sp.edit().putString("runs", kept.joinToString("\n")).apply()
+    }
+
+    /** Clock time "HH:mm" of the most recent run whose result is in [results], or null. */
+    fun lastTimeFor(results: Set<String>): String? {
+        for (r in runs) {
+            val p = r.split("|")
+            if (p.size >= 3 && p[1] in results) {
+                val t = Instant.ofEpochMilli(p[2].toLongOrNull() ?: continue)
+                    .atZone(ZoneId.systemDefault())
+                return "%02d:%02d".format(t.hour, t.minute)
+            }
+        }
+        return null
+    }
 
     // --- session (captured at sign-in) ---
     var baseUrl: String

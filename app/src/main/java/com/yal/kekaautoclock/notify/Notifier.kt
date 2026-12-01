@@ -3,10 +3,14 @@ package com.yal.kekaautoclock.notify
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import androidx.core.app.NotificationCompat
+import com.yal.kekaautoclock.MainActivity
 import com.yal.kekaautoclock.R
 import com.yal.kekaautoclock.clock.ClockService
+import com.yal.kekaautoclock.login.LoginActivity
 
 object Notifier {
     private const val CH_ONGOING = "keka_ongoing"
@@ -25,7 +29,7 @@ object Notifier {
     /** Low-key ongoing notification required for the foreground service. */
     fun working(context: Context, action: String): Notification {
         channels(context)
-        val what = if (action == ClockService.ACTION_IN) "Clocking in…" else "Clocking out…"
+        val what = if (action == ClockService.ACTION_IN) "Clocking in" else "Clocking out"
         return NotificationCompat.Builder(context, CH_ONGOING)
             .setSmallIcon(R.drawable.ic_stat_clock)
             .setContentTitle("Keka Auto Clock")
@@ -38,18 +42,30 @@ object Notifier {
     fun result(context: Context, action: String, result: String) {
         channels(context)
         val isIn = action == ClockService.ACTION_IN
-        val pair = when (result) {
-            "clocked_in" -> "Clocked in ✓" to "Keka web clock-in done."
-            "clocked_out" -> "Clocked out ✓" to "Keka web clock-out done."
-            "already_in" -> "Skipped — already clocked in" to "You were already clocked in, so I left it."
-            "already_out" -> "Skipped — already clocked out" to "You were already clocked out, so I left it."
-            "not_logged_in" -> "Sign-in needed" to "Open Keka Auto Clock and sign in to Keka."
-            else -> (if (isIn) "Couldn't clock in" else "Couldn't clock out") to "Please do it manually in Keka."
+        val (title, body) = when (result) {
+            "clocked_in" -> "🟢 Clocked in" to "You're clocked in on Keka."
+            "clocked_out" -> "🔴 Clocked out" to "You're clocked out on Keka."
+            "already_in" -> "👍 Already clocked in" to "You were already clocked in, so nothing changed."
+            "already_out" -> "👍 Already clocked out" to "You were already clocked out, so nothing changed."
+            "not_logged_in" -> "🔑 Sign in needed" to "Open the app and sign in so it can clock you in."
+            else -> (if (isIn) "⚠️ Couldn't clock in" else "⚠️ Couldn't clock out") to
+                "Clock ${if (isIn) "in" else "out"} on Keka yourself when you can."
         }
+        // Sign-in notifications open the login screen; everything else opens the app.
+        val target = if (result == "not_logged_in")
+            Intent(context, LoginActivity::class.java)
+        else
+            Intent(context, MainActivity::class.java)
+        target.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val pi = PendingIntent.getActivity(
+            context, result.hashCode(), target,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val n = NotificationCompat.Builder(context, CH_RESULT)
             .setSmallIcon(R.drawable.ic_stat_clock)
-            .setContentTitle(pair.first)
-            .setContentText(pair.second)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setContentIntent(pi)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()

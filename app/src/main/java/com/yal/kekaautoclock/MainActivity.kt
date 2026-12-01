@@ -1,6 +1,8 @@
 package com.yal.kekaautoclock
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -11,14 +13,18 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -29,14 +35,27 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.yal.kekaautoclock.clock.ClockService
 import com.yal.kekaautoclock.login.LoginActivity
+import com.yal.kekaautoclock.net.KekaClient
 import com.yal.kekaautoclock.schedule.Scheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private val KekaPurple = Color(0xFF5746AF)
 private val KekaNavy = Color(0xFF122E44)
-private val KekaMint = Color(0xFF6ED0BC)
+private val KekaMint = Color(0xFF1D9E75)
 private val KekaDanger = Color(0xFFFA5F5F)
 private val KekaBg = Color(0xFFF2F3F5)
+private val KekaGreyText = Color(0xFF6B7585)
+private val MintBg = Color(0xFFE2F3EC)
+private val GreyBg = Color(0xFFECEEF1)
+private val AmberText = Color(0xFFBA7517)
+
+private class Issue(val label: String, val sub: String, val fix: () -> Unit)
 
 class MainActivity : ComponentActivity() {
 
@@ -60,24 +79,37 @@ class MainActivity : ComponentActivity() {
         val ctx = this
         val prefs = remember { Prefs(ctx) }
 
-        // re-read live state whenever we come back to the screen (e.g. after sign-in)
         var tick by remember { mutableStateOf(0) }
         DisposableEffect(Unit) {
             val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) tick++ }
             this@MainActivity.lifecycle.addObserver(obs)
             onDispose { this@MainActivity.lifecycle.removeObserver(obs) }
         }
+
         val signedIn = remember(tick) { prefs.signedIn }
         val email = remember(tick) { prefs.email }
-        val last = remember(tick) { prefs.lastResult }
+        val runs = remember(tick) { prefs.runs }
 
         var enabled by remember { mutableStateOf(prefs.enabled) }
         var weekdays by remember { mutableStateOf(prefs.weekdaysOnly) }
-        var skipped by remember { mutableStateOf(prefs.isSkippedToday()) }
+        var skipped by remember(tick) { mutableStateOf(prefs.isSkippedToday()) }
         var inTarget by remember { mutableStateOf(prefs.inTarget) }
         var outTarget by remember { mutableStateOf(prefs.outTarget) }
         var variance by remember { mutableStateOf(prefs.varianceMin.toString()) }
         var comment by remember { mutableStateOf(prefs.comment) }
+        var menuOpen by remember { mutableStateOf(false) }
+        var aboutOpen by remember { mutableStateOf(false) }
+
+        // Live clocked-in state, checked when the screen opens.
+        var live by remember(tick) { mutableStateOf(if (signedIn) "loading" else "signedout") }
+        LaunchedEffect(tick, signedIn) {
+            if (!signedIn) { live = "signedout"; return@LaunchedEffect }
+            live = "loading"
+            val r = withContext(Dispatchers.IO) {
+                runCatching { KekaClient(prefs).liveClockedIn() }.getOrNull()
+            }
+            live = when (r) { true -> "in"; false -> "out"; else -> "unknown" }
+        }
 
         val scheme = lightColorScheme(
             primary = KekaPurple, secondary = KekaMint, background = KekaBg, surface = Color.White
@@ -88,11 +120,45 @@ class MainActivity : ComponentActivity() {
                 containerColor = KekaBg,
                 topBar = {
                     Surface(color = KekaPurple) {
-                        Text(
-                            "Keka Auto Clock",
-                            color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp)
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Keka Auto Clock",
+                                color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f).padding(vertical = 16.dp)
+                            )
+                            Box {
+                                TextButton(onClick = { menuOpen = true }) {
+                                    Text("⋮", color = Color.White, fontSize = 22.sp)
+                                }
+                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                    if (signedIn) {
+                                        Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                            Text("Signed in as", fontSize = 11.sp, color = KekaGreyText)
+                                            Text(email.ifBlank { "Keka" }, fontSize = 13.sp, color = KekaNavy)
+                                        }
+                                        HorizontalDivider()
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("About and privacy") },
+                                        onClick = { menuOpen = false; aboutOpen = true }
+                                    )
+                                    if (signedIn) {
+                                        DropdownMenuItem(
+                                            text = { Text("Sign out", color = KekaDanger) },
+                                            onClick = {
+                                                menuOpen = false
+                                                prefs.clearSession()
+                                                Scheduler.cancel(ctx)
+                                                tick++
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             ) { pad ->
@@ -101,71 +167,70 @@ class MainActivity : ComponentActivity() {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Section {
-                        Text("Status", color = KekaNavy, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            if (signedIn) "Signed in${if (email.isNotBlank()) " as $email" else ""}"
-                            else "Not signed in — tap Sign in to Keka below.",
-                            color = KekaNavy
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(statusText(last), color = KekaNavy.copy(alpha = 0.75f), fontSize = 13.sp)
-                    }
+                    StatusCard(signedIn, enabled, live, prefs)
+
+                    HealthPanel(signedIn)
 
                     Section {
-                        SwitchRow("Automatic clock-in / out",
-                            if (enabled) "On" else "Off — nothing will run", enabled) {
+                        SwitchRow(
+                            "Automatic clock in and out",
+                            if (enabled) "On" else "Off", enabled
+                        ) {
                             enabled = it; prefs.enabled = it
                             if (it) Scheduler.scheduleNext(ctx) else Scheduler.cancel(ctx)
                         }
                         Spacer(Modifier.height(4.dp))
-                        SwitchRow("Weekdays only (Mon–Fri)",
-                            if (weekdays) "Skips weekends" else "Runs every day", weekdays) {
+                        SwitchRow(
+                            "Weekdays only",
+                            if (weekdays) "Skips Saturday and Sunday" else "Runs every day", weekdays
+                        ) {
                             weekdays = it; prefs.weekdaysOnly = it; Scheduler.scheduleNext(ctx)
                         }
                         Spacer(Modifier.height(4.dp))
-                        SwitchRow("Skip today",
-                            if (skipped) "Today is skipped" else "Holiday or leave today? Skip it.", skipped) {
+                        SwitchRow(
+                            "Skip today",
+                            if (skipped) "On. Turns off again tomorrow" else "For a holiday or a day off", skipped
+                        ) {
                             skipped = it; prefs.skipDate = if (it) LocalDate.now().toString() else ""
                         }
                     }
 
                     Section {
-                        Text("Timing (24-hour)", fontWeight = FontWeight.SemiBold, color = KekaNavy)
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedTextField(inTarget, {
-                                inTarget = it; prefs.inTarget = it; Scheduler.scheduleNext(ctx)
-                            }, singleLine = true, label = { Text("Clock-in target") }, modifier = Modifier.weight(1f))
-                            OutlinedTextField(outTarget, {
-                                outTarget = it; prefs.outTarget = it; Scheduler.scheduleNext(ctx)
-                            }, singleLine = true, label = { Text("Clock-out target") }, modifier = Modifier.weight(1f))
-                        }
+                        Text("Timing", fontWeight = FontWeight.SemiBold, color = KekaNavy)
                         Spacer(Modifier.height(10.dp))
+                        TimeRow("Clock in time", inTarget) {
+                            pickTime(inTarget) { inTarget = it; prefs.inTarget = it; Scheduler.scheduleNext(ctx) }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        TimeRow("Clock out time", outTarget) {
+                            pickTime(outTarget) { outTarget = it; prefs.outTarget = it; Scheduler.scheduleNext(ctx) }
+                        }
+                        Spacer(Modifier.height(12.dp))
                         OutlinedTextField(
                             variance,
                             { v -> variance = v.filter { it.isDigit() }; prefs.varianceMin = variance.toIntOrNull() ?: 0; Scheduler.scheduleNext(ctx) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            label = { Text("Random variance ± minutes") },
+                            label = { Text("Vary the time by (minutes)") },
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Example: 10:00 with ±${variance.ifBlank { "0" }} fires anywhere in that band, a different minute each day.",
-                            fontSize = 12.sp, color = KekaNavy.copy(alpha = 0.6f)
+                            bandExample(inTarget, variance.toIntOrNull() ?: 0),
+                            fontSize = 12.sp, color = KekaGreyText
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         OutlinedTextField(
                             comment, { comment = it; prefs.comment = it },
-                            singleLine = true, label = { Text("Clock-in comment") }, modifier = Modifier.fillMaxWidth()
+                            singleLine = true, label = { Text("Clock in note") }, modifier = Modifier.fillMaxWidth()
                         )
+                        Text("Added when you clock in", fontSize = 12.sp, color = KekaGreyText,
+                            modifier = Modifier.padding(top = 4.dp))
                     }
 
                     Button(
                         onClick = { runNow(ClockService.ACTION_IN) },
-                        colors = ButtonDefaults.buttonColors(containerColor = KekaMint, contentColor = KekaNavy),
+                        colors = ButtonDefaults.buttonColors(containerColor = KekaMint, contentColor = Color.White),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Clock in now") }
 
@@ -178,22 +243,156 @@ class MainActivity : ComponentActivity() {
                     OutlinedButton(
                         onClick = { startActivity(Intent(ctx, LoginActivity::class.java)) },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text(if (signedIn) "Re-sign in to Keka" else "Sign in to Keka") }
+                    ) { Text(if (signedIn) "Sign in to Keka again" else "Sign in to Keka") }
 
-                    if (!isIgnoringBattery()) {
-                        Button(
-                            onClick = { requestIgnoreBattery() },
-                            colors = ButtonDefaults.buttonColors(containerColor = KekaNavy, contentColor = Color.White),
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Allow background running (battery)") }
+                    if (runs.isNotEmpty()) {
+                        Section {
+                            Text("Recent runs", fontWeight = FontWeight.SemiBold, color = KekaNavy)
+                            Spacer(Modifier.height(4.dp))
+                            runs.forEach { RunRow(it) }
+                        }
                     }
 
                     Text(
-                        "Planned holiday or leave? Turn the top switch Off in advance — it stays off until you turn it back on.",
-                        fontSize = 12.sp, color = KekaNavy.copy(alpha = 0.6f)
+                        "Going on leave? Turn off automatic clock in and out ahead of time.",
+                        fontSize = 12.sp, color = KekaGreyText
                     )
                 }
             }
+        }
+
+        if (aboutOpen) AboutDialog { aboutOpen = false }
+    }
+
+    @Composable
+    private fun StatusCard(signedIn: Boolean, enabled: Boolean, live: String, prefs: Prefs) {
+        val title: String
+        val green: Boolean
+        when {
+            !signedIn -> { title = "Not signed in"; green = false }
+            live == "loading" -> { title = "Checking your status"; green = false }
+            live == "in" -> {
+                val at = prefs.lastTimeFor(setOf("clocked_in", "already_in"))
+                title = "Clocked in" + (at?.let { " at $it" } ?: ""); green = true
+            }
+            live == "out" -> {
+                val at = prefs.lastTimeFor(setOf("clocked_out", "already_out"))
+                title = "Clocked out" + (at?.let { " at $it" } ?: ""); green = false
+            }
+            else -> { title = "Status unavailable"; green = false }
+        }
+        val sub = when {
+            !signedIn -> "Sign in to Keka to get started"
+            !enabled -> "Auto clock is off"
+            live == "in" -> "Auto clock on" + fmtNextClause("out", prefs.nextOutAt)
+            live == "out" -> "Auto clock on" + fmtNextClause("in", prefs.nextInAt)
+            else -> "Auto clock on"
+        }
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(42.dp).clip(CircleShape)
+                        .background(if (green) MintBg else GreyBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(if (green) "✓" else "◷", color = if (green) KekaMint else KekaGreyText, fontSize = 20.sp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = KekaNavy)
+                    Text(sub, fontSize = 13.sp, color = KekaGreyText)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun HealthPanel(signedIn: Boolean) {
+        val issues = buildList {
+            if (!signedIn) add(Issue("Not signed in", "Sign in so it can clock you in") {
+                startActivity(Intent(this@MainActivity, LoginActivity::class.java))
+            })
+            if (!notifOn()) add(Issue("Turn on notifications", "So you see each result") {
+                if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else openAppSettings()
+            })
+            if (!isIgnoringBattery()) add(Issue("Allow background running", "Alarms may be delayed") {
+                requestIgnoreBattery()
+            })
+            if (!exactAlarmOk()) add(Issue("Allow exact alarms", "Clock times may drift") {
+                requestExactAlarm()
+            })
+        }
+        if (issues.isEmpty()) return
+        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                issues.forEachIndexed { i, issue ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("!", color = AmberText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.width(22.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(issue.label, fontSize = 14.sp, color = KekaNavy)
+                            Text(issue.sub, fontSize = 12.sp, color = KekaGreyText)
+                        }
+                        TextButton(onClick = issue.fix) { Text("Fix") }
+                    }
+                    if (i < issues.lastIndex) HorizontalDivider()
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun RunRow(entry: String) {
+        val p = entry.split("|")
+        val action = p.getOrNull(0) ?: "IN"
+        val result = p.getOrNull(1) ?: ""
+        val label = when (result) {
+            "clocked_in" -> "Clocked in"
+            "clocked_out" -> "Clocked out"
+            "already_in" -> "Skipped, already clocked in"
+            "already_out" -> "Skipped, already clocked out"
+            "not_logged_in" -> "Sign in needed"
+            "status_failed" -> "Couldn't check status"
+            else -> if (action == "IN") "Couldn't clock in" else "Couldn't clock out"
+        }
+        val when0 = p.getOrNull(2)?.toLongOrNull()?.let { fmtWhen(it) } ?: ""
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 14.sp, color = KekaNavy, modifier = Modifier.weight(1f))
+            Text(when0, fontSize = 13.sp, color = KekaGreyText)
+        }
+    }
+
+    @Composable
+    private fun AboutDialog(onClose: () -> Unit) {
+        AlertDialog(
+            onDismissRequest = onClose,
+            confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+            title = { Text("About") },
+            text = {
+                Text(
+                    "Keka Auto Clock, version " + appVersion() + ".\n\n" +
+                        "Your privacy: this app does not collect, send, or share any of your data. " +
+                        "Your Keka sign in is kept only on this phone, and it is used only to clock you in " +
+                        "and out on Keka's own web pages. Nothing is sent anywhere else. " +
+                        "There are no ads, no analytics, and no tracking."
+                )
+            }
+        )
+    }
+
+    @Composable
+    private fun TimeRow(label: String, value: String, onClick: () -> Unit) {
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick)
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, fontSize = 15.sp, color = KekaNavy, modifier = Modifier.weight(1f))
+            Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = KekaPurple)
         }
     }
 
@@ -202,7 +401,7 @@ class MainActivity : ComponentActivity() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.SemiBold, color = KekaNavy)
-                Text(sub, fontSize = 13.sp, color = KekaNavy.copy(alpha = 0.6f))
+                Text(sub, fontSize = 13.sp, color = KekaGreyText)
             }
             Switch(checked = checked, onCheckedChange = onChange)
         }
@@ -215,18 +414,49 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun statusText(last: String): String {
-        if (last.isBlank()) return "No clock action yet."
-        val parts = last.split("|")
-        val action = if (parts.getOrNull(0) == "IN") "Clock-in" else "Clock-out"
-        val outcome = when (parts.getOrNull(1)) {
-            "clocked_in", "clocked_out" -> "done ✓"
-            "already_in", "already_out" -> "skipped (already done)"
-            "not_logged_in" -> "needs sign-in"
-            "status_failed" -> "couldn't check status — do manually"
-            else -> "failed — do it manually"
+    private fun fmtNextClause(dir: String, millis: Long): String {
+        val s = fmtNext(millis)
+        return if (s.isBlank()) "" else ". Next $dir $s"
+    }
+
+    /** "at 09:48", "tomorrow at 09:48", "Mon at 09:48", or "" if not set. */
+    private fun fmtNext(millis: Long): String {
+        if (millis <= System.currentTimeMillis()) return ""
+        val zone = ZoneId.systemDefault()
+        val dt = Instant.ofEpochMilli(millis).atZone(zone)
+        val today = LocalDate.now(zone)
+        val day = when (dt.toLocalDate()) {
+            today -> ""
+            today.plusDays(1) -> "tomorrow "
+            else -> dt.format(DateTimeFormatter.ofPattern("EEE "))
         }
-        return "Last: $action — $outcome"
+        return "${day}at %02d:%02d".format(dt.hour, dt.minute)
+    }
+
+    private fun fmtWhen(millis: Long): String {
+        val zone = ZoneId.systemDefault()
+        val dt = Instant.ofEpochMilli(millis).atZone(zone)
+        val today = LocalDate.now(zone)
+        val day = when (dt.toLocalDate()) {
+            today -> "Today"
+            today.minusDays(1) -> "Yesterday"
+            else -> dt.format(DateTimeFormatter.ofPattern("EEE d MMM"))
+        }
+        return "$day, %02d:%02d".format(dt.hour, dt.minute)
+    }
+
+    private fun bandExample(target: String, v: Int): String {
+        val t = runCatching { LocalTime.parse(target) }.getOrNull() ?: return ""
+        if (v <= 0) return "Clocks in at $target every day."
+        val lo = t.minusMinutes(v.toLong())
+        val hi = t.plusMinutes(v.toLong())
+        return "Clocks in between %02d:%02d and %02d:%02d, a new minute each day."
+            .format(lo.hour, lo.minute, hi.hour, hi.minute)
+    }
+
+    private fun pickTime(current: String, onPicked: (String) -> Unit) {
+        val t = runCatching { LocalTime.parse(current) }.getOrDefault(LocalTime.of(10, 0))
+        TimePickerDialog(this, { _, h, m -> onPicked("%02d:%02d".format(h, m)) }, t.hour, t.minute, true).show()
     }
 
     private fun runNow(action: String) {
@@ -235,6 +465,17 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun appVersion(): String =
+        runCatching { packageManager.getPackageInfo(packageName, 0).versionName ?: "" }.getOrDefault("")
+
+    private fun notifOn(): Boolean =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun exactAlarmOk(): Boolean =
+        Build.VERSION.SDK_INT < 31 || getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
     private fun isIgnoringBattery(): Boolean =
         getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
 
@@ -242,5 +483,15 @@ class MainActivity : ComponentActivity() {
         startActivity(
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
         )
+    }
+
+    private fun requestExactAlarm() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun openAppSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
     }
 }
