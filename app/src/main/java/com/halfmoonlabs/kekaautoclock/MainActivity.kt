@@ -38,6 +38,7 @@ import com.halfmoonlabs.kekaautoclock.clock.ClockService
 import com.halfmoonlabs.kekaautoclock.login.LoginActivity
 import com.halfmoonlabs.kekaautoclock.net.KekaClient
 import com.halfmoonlabs.kekaautoclock.schedule.Scheduler
+import com.halfmoonlabs.kekaautoclock.widget.KekaWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -128,6 +129,9 @@ class MainActivity : ComponentActivity() {
                 runCatching { KekaClient(prefs).liveClockedIn() }.getOrNull()
             }
             live = when (r) { true -> "in"; false -> "out"; else -> "unknown" }
+            // Keep the widget in step with what the app just learned.
+            when (r) { true -> prefs.lastClockedIn = 1; false -> prefs.lastClockedIn = 0; else -> {} }
+            if (r != null) KekaWidget.refresh(ctx)
         }
 
         val scheme = lightColorScheme(
@@ -254,11 +258,17 @@ class MainActivity : ComponentActivity() {
                         Text("Timing", fontWeight = FontWeight.SemiBold, color = KekaNavy)
                         Spacer(Modifier.height(10.dp))
                         TimeRow("Clock in time", inTarget) {
-                            pickTime(inTarget) { inTarget = it; prefs.inTarget = it; Scheduler.scheduleNext(ctx) }
+                            pickTime(inTarget) {
+                                inTarget = it; prefs.inTarget = it; Scheduler.scheduleNext(ctx)
+                                scope.launch { snackbar.showSnackbar("Clock-in time saved") }
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         TimeRow("Clock out time", outTarget) {
-                            pickTime(outTarget) { outTarget = it; prefs.outTarget = it; Scheduler.scheduleNext(ctx) }
+                            pickTime(outTarget) {
+                                outTarget = it; prefs.outTarget = it; Scheduler.scheduleNext(ctx)
+                                scope.launch { snackbar.showSnackbar("Clock-out time saved") }
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
                         OutlinedTextField(
