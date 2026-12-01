@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="keka_purple">#5746AF</color>
+    <color name="keka_navy">#122E44</color>
+    <color name="keka_navy_dark">#0A1D2C</color>
+    <color name="keka_mint">#6ED0BC</color>
+    <color name="keka_danger">#FA5F5F</color>
+    <color name="keka_bg">#F2F3F5</color>
+    <color name="white">#FFFFFF</color>
+</resources>

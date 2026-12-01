@@ -1,0 +1,25 @@
+package com.yal.kekaautoclock.schedule
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import com.yal.kekaautoclock.Prefs
+import com.yal.kekaautoclock.clock.ClockService
+
+/** Fires at a scheduled clock-in/out time. Skips if paused or marked skip-today. */
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val action = intent.getStringExtra(ClockService.EXTRA_ACTION) ?: ClockService.ACTION_IN
+        val p = Prefs(context)
+        if (!p.enabled || p.isSkippedToday()) {
+            Scheduler.scheduleNext(context) // re-arm for the next day
+            return
+        }
+        ContextCompat.startForegroundService(
+            context,
+            Intent(context, ClockService::class.java).putExtra(ClockService.EXTRA_ACTION, action)
+        )
+        // ClockService re-arms the next alarm when it finishes.
+    }
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Keka mock</title></head>
+<body>
+<!-- Reproduces the expected Keka flow: Web Clock-in -> popup (note + confirm) -> Web Clock-out.
+     Open in a browser, paste the ClockJs body (action IN, comment "in"), then read window.__kekaResult. -->
+<div id="app">
+  <button class="btn btn-success">Web Clock-in</button>
+</div>
+<script>
+function wireIn() {
+  var app = document.getElementById('app');
+  var btn = app.querySelector('button');
+  btn.onclick = function () {
+    if (document.getElementById('modal')) return;
+    var m = document.createElement('div');
+    m.id = 'modal'; m.className = 'modal show'; m.style.display = 'block';
+    m.innerHTML = '<div class="modal-content">' +
+      '<textarea placeholder="note"></textarea>' +
+      '<button id="confirm">Clock-In</button>' +
+      '<button id="cancel">Cancel</button></div>';
+    document.body.appendChild(m);
+    document.getElementById('confirm').onclick = function () {
+      window.__noteSeen = m.querySelector('textarea').value; // capture what was typed
+      m.remove();
+      app.innerHTML = '<button class="btn btn-danger">Web Clock-out</button>';
+    };
+  };
+}
+wireIn();
+</script>
+</body>
+</html>
