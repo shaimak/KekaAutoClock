@@ -1,4 +1,4 @@
-package com.yal.kekaautoclock
+package com.halfmoonlabs.kekaautoclock
 
 import android.content.Context
 import java.time.Instant

@@ -1,4 +1,4 @@
-package com.yal.kekaautoclock
+package com.halfmoonlabs.kekaautoclock
 
 import android.Manifest
 import android.app.AlarmManager
@@ -33,10 +33,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.yal.kekaautoclock.clock.ClockService
-import com.yal.kekaautoclock.login.LoginActivity
-import com.yal.kekaautoclock.net.KekaClient
-import com.yal.kekaautoclock.schedule.Scheduler
+import com.halfmoonlabs.kekaautoclock.clock.ClockService
+import com.halfmoonlabs.kekaautoclock.login.LoginActivity
+import com.halfmoonlabs.kekaautoclock.net.KekaClient
+import com.halfmoonlabs.kekaautoclock.schedule.Scheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant

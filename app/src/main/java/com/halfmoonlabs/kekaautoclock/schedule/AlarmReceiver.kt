@@ -1,11 +1,11 @@
-package com.yal.kekaautoclock.schedule
+package com.halfmoonlabs.kekaautoclock.schedule
 
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
-import com.yal.kekaautoclock.Prefs
-import com.yal.kekaautoclock.clock.ClockService
+import com.halfmoonlabs.kekaautoclock.Prefs
+import com.halfmoonlabs.kekaautoclock.clock.ClockService
 
 /** Fires at a scheduled clock-in/out time. Skips if paused or marked skip-today. */
 class AlarmReceiver : BroadcastReceiver() {

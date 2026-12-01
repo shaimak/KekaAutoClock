@@ -1,4 +1,4 @@
-package com.yal.kekaautoclock.notify
+package com.halfmoonlabs.kekaautoclock.notify
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -7,10 +7,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
-import com.yal.kekaautoclock.MainActivity
-import com.yal.kekaautoclock.R
-import com.yal.kekaautoclock.clock.ClockService
-import com.yal.kekaautoclock.login.LoginActivity
+import com.halfmoonlabs.kekaautoclock.MainActivity
+import com.halfmoonlabs.kekaautoclock.R
+import com.halfmoonlabs.kekaautoclock.clock.ClockService
+import com.halfmoonlabs.kekaautoclock.login.LoginActivity
 
 object Notifier {
     private const val CH_ONGOING = "keka_ongoing"

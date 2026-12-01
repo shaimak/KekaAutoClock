@@ -1,11 +1,11 @@
-package com.yal.kekaautoclock.schedule
+package com.halfmoonlabs.kekaautoclock.schedule
 
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import com.yal.kekaautoclock.Prefs
-import com.yal.kekaautoclock.clock.ClockService
+import com.halfmoonlabs.kekaautoclock.Prefs
+import com.halfmoonlabs.kekaautoclock.clock.ClockService
 import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.LocalTime

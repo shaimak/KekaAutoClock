@@ -1,6 +1,6 @@
-package com.yal.kekaautoclock.net
+package com.halfmoonlabs.kekaautoclock.net
 
-import com.yal.kekaautoclock.Prefs
+import com.halfmoonlabs.kekaautoclock.Prefs
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection

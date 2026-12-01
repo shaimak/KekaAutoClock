@@ -1,4 +1,4 @@
-package com.yal.kekaautoclock.login
+package com.halfmoonlabs.kekaautoclock.login
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -16,9 +16,9 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.yal.kekaautoclock.Prefs
-import com.yal.kekaautoclock.net.Jwt
-import com.yal.kekaautoclock.schedule.Scheduler
+import com.halfmoonlabs.kekaautoclock.Prefs
+import com.halfmoonlabs.kekaautoclock.net.Jwt
+import com.halfmoonlabs.kekaautoclock.schedule.Scheduler
 import org.json.JSONObject
 
 /**

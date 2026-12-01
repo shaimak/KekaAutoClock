@@ -1,12 +1,12 @@
-package com.yal.kekaautoclock.clock
+package com.halfmoonlabs.kekaautoclock.clock
 
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
-import com.yal.kekaautoclock.Prefs
-import com.yal.kekaautoclock.net.KekaClient
-import com.yal.kekaautoclock.notify.Notifier
-import com.yal.kekaautoclock.schedule.Scheduler
+import com.halfmoonlabs.kekaautoclock.Prefs
+import com.halfmoonlabs.kekaautoclock.net.KekaClient
+import com.halfmoonlabs.kekaautoclock.notify.Notifier
+import com.halfmoonlabs.kekaautoclock.schedule.Scheduler
 
 /**
  * Does one punch: calls Keka's API (status check, then clock in/out), notifies the

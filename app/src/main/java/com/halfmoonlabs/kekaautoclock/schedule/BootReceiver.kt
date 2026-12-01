@@ -1,4 +1,4 @@
-package com.yal.kekaautoclock.schedule
+package com.halfmoonlabs.kekaautoclock.schedule
 
 import android.content.BroadcastReceiver
 import android.content.Context

@@ -14,11 +14,11 @@ val keystoreProps = Properties().apply {
 val hasReleaseKey = keystoreProps.containsKey("storeFile")
 
 android {
-    namespace = "com.yal.kekaautoclock"
+    namespace = "com.halfmoonlabs.kekaautoclock"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.yal.kekaautoclock"
+        applicationId = "com.halfmoonlabs.kekaautoclock"
         minSdk = 26
         targetSdk = 35
         versionCode = 2

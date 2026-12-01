@@ -1,4 +1,4 @@
-package com.yal.kekaautoclock.net
+package com.halfmoonlabs.kekaautoclock.net
 
 import android.util.Base64
 import org.json.JSONObject
