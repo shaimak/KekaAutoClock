@@ -47,9 +47,22 @@ class KekaClient(private val prefs: Prefs) {
     fun liveClockedIn(): Boolean? {
         ensureFreshToken()
         return try {
-            val data = get("${prefs.baseUrl}/k/attendance/api/mytime/attendance/current-shift-clock-in-details")
+            val data = get("${prefs.baseUrl}/k/attendance/api/mytime/attendance/attendancedayrequests")
                 ?.optJSONObject("data") ?: return null
-            if (data.has("isCurrentlyClockedIn")) data.optBoolean("isCurrentlyClockedIn") else null
+            // Current state is the most recent punch today across all clock-in types.
+            // punchStatus 0 = clocked in, 1 = clocked out. No punches today = clocked out.
+            val lastEntries = listOf(
+                "webclockinLastEntry", "remoteclockinLastEntry", "ondutyLastEntry",
+                "workfromhomeLastEntry", "forgotIdclockinLastEntry"
+            )
+            var latestTs = ""
+            var latestStatus = -1
+            for (k in lastEntries) {
+                val e = data.optJSONObject(k) ?: continue
+                val ts = e.optString("timestamp") // ISO, sorts chronologically as text
+                if (ts > latestTs) { latestTs = ts; latestStatus = e.optInt("punchStatus", -1) }
+            }
+            if (latestStatus == -1) false else latestStatus == 0
         } catch (e: Exception) {
             null
         }

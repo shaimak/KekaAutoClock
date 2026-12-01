@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.AlarmManager
 import android.app.TimePickerDialog
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -38,6 +39,7 @@ import com.halfmoonlabs.kekaautoclock.login.LoginActivity
 import com.halfmoonlabs.kekaautoclock.net.KekaClient
 import com.halfmoonlabs.kekaautoclock.schedule.Scheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -99,6 +101,21 @@ class MainActivity : ComponentActivity() {
         var comment by remember { mutableStateOf(prefs.comment) }
         var menuOpen by remember { mutableStateOf(false) }
         var aboutOpen by remember { mutableStateOf(false) }
+        var runsOpen by remember { mutableStateOf(false) }
+
+        // Show the result inside the app whenever a run finishes (manual or scheduled).
+        val snackbar = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
+        DisposableEffect(Unit) {
+            val l = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == "lastResult") scope.launch {
+                    tick++
+                    snackbar.showSnackbar(snackbarFor(prefs.lastResult))
+                }
+            }
+            prefs.shared.registerOnSharedPreferenceChangeListener(l)
+            onDispose { prefs.shared.unregisterOnSharedPreferenceChangeListener(l) }
+        }
 
         // Live clocked-in state, checked when the screen opens.
         var live by remember(tick) { mutableStateOf(if (signedIn) "loading" else "signedout") }
@@ -118,6 +135,7 @@ class MainActivity : ComponentActivity() {
         MaterialTheme(colorScheme = scheme) {
             Scaffold(
                 containerColor = KekaBg,
+                snackbarHost = { SnackbarHost(snackbar) },
                 topBar = {
                     Surface(color = KekaPurple) {
                         Row(
@@ -141,6 +159,10 @@ class MainActivity : ComponentActivity() {
                                         }
                                         HorizontalDivider()
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Recent runs") },
+                                        onClick = { menuOpen = false; runsOpen = true }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("About and privacy") },
                                         onClick = { menuOpen = false; aboutOpen = true }
@@ -245,14 +267,6 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (signedIn) "Sign in to Keka again" else "Sign in to Keka") }
 
-                    if (runs.isNotEmpty()) {
-                        Section {
-                            Text("Recent runs", fontWeight = FontWeight.SemiBold, color = KekaNavy)
-                            Spacer(Modifier.height(4.dp))
-                            runs.forEach { RunRow(it) }
-                        }
-                    }
-
                     Text(
                         "Going on leave? Turn off automatic clock in and out ahead of time.",
                         fontSize = 12.sp, color = KekaGreyText
@@ -262,6 +276,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (aboutOpen) AboutDialog { aboutOpen = false }
+        if (runsOpen) RunsDialog(runs) { runsOpen = false }
     }
 
     @Composable
@@ -382,6 +397,36 @@ class MainActivity : ComponentActivity() {
                 )
             }
         )
+    }
+
+    @Composable
+    private fun RunsDialog(runs: List<String>, onClose: () -> Unit) {
+        AlertDialog(
+            onDismissRequest = onClose,
+            confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+            title = { Text("Recent runs") },
+            text = {
+                if (runs.isEmpty()) {
+                    Text("No runs yet.", color = KekaGreyText)
+                } else {
+                    Column { runs.forEach { RunRow(it) } }
+                }
+            }
+        )
+    }
+
+    private fun snackbarFor(last: String): String {
+        val p = last.split("|")
+        val action = p.getOrNull(0) ?: "IN"
+        return when (p.getOrNull(1)) {
+            "clocked_in" -> "Clocked in"
+            "clocked_out" -> "Clocked out"
+            "already_in" -> "Already clocked in, nothing changed"
+            "already_out" -> "Already clocked out, nothing changed"
+            "not_logged_in" -> "Sign in needed. Tap Sign in to Keka."
+            "status_failed" -> "Couldn't check your status. Try again."
+            else -> if (action == "IN") "Couldn't clock in" else "Couldn't clock out"
+        }
     }
 
     @Composable

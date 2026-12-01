@@ -1,6 +1,7 @@
 package com.halfmoonlabs.kekaautoclock
 
 import android.content.Context
+import android.content.SharedPreferences
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -9,6 +10,9 @@ import kotlin.random.Random
 /** All settings, tokens and small state in one place. */
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("keka", Context.MODE_PRIVATE)
+
+    /** For observing changes (e.g. the UI reacting to a finished run). */
+    val shared: SharedPreferences get() = sp
 
     // --- schedule ---
     var enabled: Boolean

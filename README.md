@@ -41,7 +41,7 @@ Needs the Android SDK. `./gradlew assembleDebug` → `app/build/outputs/apk/debu
 ## How the API part works
 
 From the stored token, it calls Keka's own web endpoints:
-- `GET  <your-keka>/k/attendance/api/mytime/attendance/current-shift-clock-in-details` → `data.isCurrentlyClockedIn`
+- `GET  <your-keka>/k/attendance/api/mytime/attendance/attendancedayrequests` → current state from the most recent punch (`webclockinLastEntry.punchStatus`, 0 in / 1 out)
 - `POST <your-keka>/k/attendance/api/mytime/attendance/webclockin` with `{ note, originalPunchStatus: 0=in / 1=out, locationAddress: null }`
 - Token refresh: `POST <issuer>/connect/token` (`grant_type=refresh_token`), issuer + client id decoded from the JWT.
 
