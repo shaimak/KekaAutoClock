@@ -1,0 +1,169 @@
+package com.yal.kekaautoclock.net
+
+import com.yal.kekaautoclock.Prefs
+import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * Everything that talks to Keka, in one place. Three things matter to the rest of the app:
+ *   liveClockedIn() -> are you clocked in right now? (the single source of truth)
+ *   run(action)     -> check status, then clock in/out if needed; returns a result string
+ *   refreshToken()  -> swap the refresh token for a fresh access token (called automatically)
+ *
+ * Uses the stored OAuth tokens; no WebView, no password. Call off the main thread.
+ *
+ * run() result: clocked_in | clocked_out | already_in | already_out |
+ *               not_logged_in | status_failed | failed
+ */
+class KekaClient(private val prefs: Prefs) {
+
+    /** Full flow for one scheduled/manual punch. action = "IN" or "OUT". */
+    fun run(action: String): String {
+        if (!prefs.signedIn || prefs.baseUrl.isBlank()) return "not_logged_in"
+        ensureFreshToken()
+        val wantIn = action == "IN"
+
+        val inNow = liveClockedIn() ?: return "status_failed" // fail safe: never punch unconfirmed
+        if (inNow && wantIn) return "already_in"
+        if (!inNow && !wantIn) return "already_out"
+
+        var r = postPunch(wantIn)
+        if (r == AUTH && refreshToken()) r = postPunch(wantIn)
+        return when (r) {
+            OK -> if (wantIn) "clocked_in" else "clocked_out"
+            AUTH -> "not_logged_in"
+            else -> "failed"
+        }
+    }
+
+    /** True = clocked in, false = clocked out, null = couldn't tell. */
+    fun liveClockedIn(): Boolean? {
+        ensureFreshToken()
+        return try {
+            val data = get("${prefs.baseUrl}/k/attendance/api/mytime/attendance/current-shift-clock-in-details")
+                ?.optJSONObject("data") ?: return null
+            if (data.has("isCurrentlyClockedIn")) data.optBoolean("isCurrentlyClockedIn") else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun ensureFreshToken() {
+        val exp = Jwt.expiryMs(prefs.accessToken) ?: return
+        if (exp <= System.currentTimeMillis() + 60_000) refreshToken()
+    }
+
+    fun refreshToken(): Boolean {
+        val refresh = prefs.refreshToken
+        val clientId = Jwt.clientId(prefs.accessToken) ?: return false
+        val issuer = Jwt.issuer(prefs.accessToken) ?: "https://app.keka.com"
+        if (refresh.isBlank()) return false
+        val body = "grant_type=refresh_token&refresh_token=${enc(refresh)}&client_id=${enc(clientId)}"
+        return try {
+            val conn = open("$issuer/connect/token", "POST").apply {
+                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                setRequestProperty("Accept", "application/json")
+                doOutput = true
+            }
+            OutputStreamWriter(conn.outputStream).use { it.write(body) }
+            val code = conn.responseCode
+            val raw = stream(conn, code)
+            conn.disconnect()
+            if (code !in 200..299) return false
+            val json = JSONObject(raw)
+            val access = json.optString("access_token")
+            if (access.isBlank()) return false
+            val nextRefresh = json.optString("refresh_token").ifBlank { refresh }
+            prefs.saveSession(access, nextRefresh, prefs.baseUrl, Jwt.email(access))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun postPunch(wantIn: Boolean): String {
+        val stamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date())
+        val payload = JSONObject()
+            .put("timestamp", stamp)
+            .put("attendanceLogSource", 1)
+            .put("locationAddress", JSONObject.NULL)
+            .put("manualClockinType", 1)
+            .put("note", if (wantIn) prefs.comment else "")
+            .put("originalPunchStatus", if (wantIn) 0 else 1)
+
+        val urls = listOf(
+            "${prefs.baseUrl}/k/attendance/api/mytime/attendance/webclockin",
+            "${prefs.baseUrl}/k/dashboard/api/mytime/attendance/webclockin"
+        )
+        for ((i, u) in urls.withIndex()) {
+            try {
+                val conn = open(u, "POST").apply {
+                    setRequestProperty("Authorization", "Bearer ${prefs.accessToken}")
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("Accept", "application/json, text/plain, */*")
+                    setRequestProperty("X-Requested-With", "XMLHttpRequest")
+                    setRequestProperty("Referer", "${prefs.baseUrl}/")
+                    doOutput = true
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                val raw = stream(conn, code)
+                conn.disconnect()
+                if (code == 401 || code == 403) return AUTH
+                if (code == 404 && i == 0) continue // try the dashboard path
+                if (code in 200..299 && !raw.contains("\"succeeded\":false")) return OK
+                return FAIL
+            } catch (e: Exception) {
+                if (i == urls.lastIndex) return FAIL
+            }
+        }
+        return FAIL
+    }
+
+    private fun get(url: String): JSONObject? {
+        val fresh = if (url.contains("?")) "$url&_=${System.currentTimeMillis()}" else "$url?_=${System.currentTimeMillis()}"
+        val conn = open(fresh, "GET").apply {
+            setRequestProperty("Authorization", "Bearer ${prefs.accessToken}")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            setRequestProperty("Referer", "${prefs.baseUrl}/")
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+        val code = conn.responseCode
+        val raw = stream(conn, code)
+        conn.disconnect()
+        if (code !in 200..299) return null
+        return JSONObject(raw)
+    }
+
+    private fun open(url: String, method: String): HttpURLConnection =
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 10_000
+            readTimeout = 15_000
+            setRequestProperty("User-Agent", UA)
+        }
+
+    private fun stream(conn: HttpURLConnection, code: Int): String =
+        (if (code in 200..299) conn.inputStream else conn.errorStream)
+            ?.bufferedReader()?.readText().orEmpty()
+
+    private fun enc(v: String) = URLEncoder.encode(v, "UTF-8")
+
+    companion object {
+        private const val OK = "ok"
+        private const val AUTH = "auth"
+        private const val FAIL = "fail"
+        private const val UA =
+            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    }
+}

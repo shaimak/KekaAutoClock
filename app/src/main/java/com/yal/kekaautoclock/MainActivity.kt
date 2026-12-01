@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,9 +21,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.yal.kekaautoclock.clock.ClockService
 import com.yal.kekaautoclock.login.LoginActivity
 import com.yal.kekaautoclock.schedule.Scheduler
@@ -55,14 +59,25 @@ class MainActivity : ComponentActivity() {
     private fun App() {
         val ctx = this
         val prefs = remember { Prefs(ctx) }
+
+        // re-read live state whenever we come back to the screen (e.g. after sign-in)
+        var tick by remember { mutableStateOf(0) }
+        DisposableEffect(Unit) {
+            val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) tick++ }
+            this@MainActivity.lifecycle.addObserver(obs)
+            onDispose { this@MainActivity.lifecycle.removeObserver(obs) }
+        }
+        val signedIn = remember(tick) { prefs.signedIn }
+        val email = remember(tick) { prefs.email }
+        val last = remember(tick) { prefs.lastResult }
+
         var enabled by remember { mutableStateOf(prefs.enabled) }
-        var inStart by remember { mutableStateOf(prefs.inStart) }
-        var inEnd by remember { mutableStateOf(prefs.inEnd) }
-        var outStart by remember { mutableStateOf(prefs.outStart) }
-        var outEnd by remember { mutableStateOf(prefs.outEnd) }
-        var comment by remember { mutableStateOf(prefs.comment) }
+        var weekdays by remember { mutableStateOf(prefs.weekdaysOnly) }
         var skipped by remember { mutableStateOf(prefs.isSkippedToday()) }
-        val last = remember { prefs.lastResult }
+        var inTarget by remember { mutableStateOf(prefs.inTarget) }
+        var outTarget by remember { mutableStateOf(prefs.outTarget) }
+        var variance by remember { mutableStateOf(prefs.varianceMin.toString()) }
+        var comment by remember { mutableStateOf(prefs.comment) }
 
         val scheme = lightColorScheme(
             primary = KekaPurple, secondary = KekaMint, background = KekaBg, surface = Color.White
@@ -89,57 +104,62 @@ class MainActivity : ComponentActivity() {
                     Section {
                         Text("Status", color = KekaNavy, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(6.dp))
-                        Text(statusText(last), color = KekaNavy)
+                        Text(
+                            if (signedIn) "Signed in${if (email.isNotBlank()) " as $email" else ""}"
+                            else "Not signed in — tap Sign in to Keka below.",
+                            color = KekaNavy
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(statusText(last), color = KekaNavy.copy(alpha = 0.75f), fontSize = 13.sp)
                     }
 
                     Section {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Automatic clock-in / out", fontWeight = FontWeight.SemiBold, color = KekaNavy)
-                                Text(
-                                    if (enabled) "On — runs Mon–Fri" else "Off — nothing will run",
-                                    fontSize = 13.sp, color = KekaNavy.copy(alpha = 0.6f)
-                                )
-                            }
-                            Switch(checked = enabled, onCheckedChange = {
-                                enabled = it; prefs.enabled = it
-                                if (it) Scheduler.scheduleNext(ctx) else Scheduler.cancel(ctx)
-                            })
+                        SwitchRow("Automatic clock-in / out",
+                            if (enabled) "On" else "Off — nothing will run", enabled) {
+                            enabled = it; prefs.enabled = it
+                            if (it) Scheduler.scheduleNext(ctx) else Scheduler.cancel(ctx)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        SwitchRow("Weekdays only (Mon–Fri)",
+                            if (weekdays) "Skips weekends" else "Runs every day", weekdays) {
+                            weekdays = it; prefs.weekdaysOnly = it; Scheduler.scheduleNext(ctx)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        SwitchRow("Skip today",
+                            if (skipped) "Today is skipped" else "Holiday or leave today? Skip it.", skipped) {
+                            skipped = it; prefs.skipDate = if (it) LocalDate.now().toString() else ""
                         }
                     }
 
                     Section {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Skip today", fontWeight = FontWeight.SemiBold, color = KekaNavy)
-                                Text(
-                                    if (skipped) "Today is skipped" else "Holiday or leave today? Tap to skip.",
-                                    fontSize = 13.sp, color = KekaNavy.copy(alpha = 0.6f)
-                                )
-                            }
-                            Switch(checked = skipped, onCheckedChange = {
-                                skipped = it
-                                prefs.skipDate = if (it) LocalDate.now().toString() else ""
-                            })
+                        Text("Timing (24-hour)", fontWeight = FontWeight.SemiBold, color = KekaNavy)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(inTarget, {
+                                inTarget = it; prefs.inTarget = it; Scheduler.scheduleNext(ctx)
+                            }, singleLine = true, label = { Text("Clock-in target") }, modifier = Modifier.weight(1f))
+                            OutlinedTextField(outTarget, {
+                                outTarget = it; prefs.outTarget = it; Scheduler.scheduleNext(ctx)
+                            }, singleLine = true, label = { Text("Clock-out target") }, modifier = Modifier.weight(1f))
                         }
-                    }
-
-                    Section {
-                        Text("Timing windows (HH:mm, 24-hour)", fontWeight = FontWeight.SemiBold, color = KekaNavy)
-                        Spacer(Modifier.height(8.dp))
-                        TimeRow("Clock-in between", inStart, inEnd,
-                            { inStart = it; prefs.inStart = it; Scheduler.scheduleNext(ctx) },
-                            { inEnd = it; prefs.inEnd = it; Scheduler.scheduleNext(ctx) })
-                        Spacer(Modifier.height(8.dp))
-                        TimeRow("Clock-out between", outStart, outEnd,
-                            { outStart = it; prefs.outStart = it; Scheduler.scheduleNext(ctx) },
-                            { outEnd = it; prefs.outEnd = it; Scheduler.scheduleNext(ctx) })
                         Spacer(Modifier.height(10.dp))
                         OutlinedTextField(
-                            value = comment,
-                            onValueChange = { comment = it; prefs.comment = it },
-                            label = { Text("Clock-in comment") },
-                            singleLine = true, modifier = Modifier.fillMaxWidth()
+                            variance,
+                            { v -> variance = v.filter { it.isDigit() }; prefs.varianceMin = variance.toIntOrNull() ?: 0; Scheduler.scheduleNext(ctx) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            label = { Text("Random variance ± minutes") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Example: 10:00 with ±${variance.ifBlank { "0" }} fires anywhere in that band, a different minute each day.",
+                            fontSize = 12.sp, color = KekaNavy.copy(alpha = 0.6f)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            comment, { comment = it; prefs.comment = it },
+                            singleLine = true, label = { Text("Clock-in comment") }, modifier = Modifier.fillMaxWidth()
                         )
                     }
 
@@ -158,7 +178,7 @@ class MainActivity : ComponentActivity() {
                     OutlinedButton(
                         onClick = { startActivity(Intent(ctx, LoginActivity::class.java)) },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("Sign in to Keka") }
+                    ) { Text(if (signedIn) "Re-sign in to Keka" else "Sign in to Keka") }
 
                     if (!isIgnoringBattery()) {
                         Button(
@@ -169,12 +189,22 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Text(
-                        "For a planned holiday or leave, turn the switch Off any time in advance — " +
-                            "it stays off until you turn it back on.",
+                        "Planned holiday or leave? Turn the top switch Off in advance — it stays off until you turn it back on.",
                         fontSize = 12.sp, color = KekaNavy.copy(alpha = 0.6f)
                     )
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun SwitchRow(title: String, sub: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.SemiBold, color = KekaNavy)
+                Text(sub, fontSize = 13.sp, color = KekaNavy.copy(alpha = 0.6f))
+            }
+            Switch(checked = checked, onCheckedChange = onChange)
         }
     }
 
@@ -185,30 +215,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable
-    private fun TimeRow(
-        label: String, start: String, end: String,
-        onStart: (String) -> Unit, onEnd: (String) -> Unit
-    ) {
-        Column {
-            Text(label, fontSize = 13.sp, color = KekaNavy.copy(alpha = 0.7f))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(start, onStart, singleLine = true,
-                    label = { Text("from") }, modifier = Modifier.weight(1f))
-                OutlinedTextField(end, onEnd, singleLine = true,
-                    label = { Text("to") }, modifier = Modifier.weight(1f))
-            }
-        }
-    }
-
     private fun statusText(last: String): String {
-        if (last.isBlank()) return "No clock action yet. First run happens in your next window."
+        if (last.isBlank()) return "No clock action yet."
         val parts = last.split("|")
         val action = if (parts.getOrNull(0) == "IN") "Clock-in" else "Clock-out"
         val outcome = when (parts.getOrNull(1)) {
             "clocked_in", "clocked_out" -> "done ✓"
             "already_in", "already_out" -> "skipped (already done)"
             "not_logged_in" -> "needs sign-in"
+            "status_failed" -> "couldn't check status — do manually"
             else -> "failed — do it manually"
         }
         return "Last: $action — $outcome"
@@ -225,10 +240,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestIgnoreBattery() {
         startActivity(
-            Intent(
-                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:$packageName")
-            )
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
         )
     }
 }

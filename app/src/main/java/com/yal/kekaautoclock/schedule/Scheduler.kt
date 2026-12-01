@@ -10,9 +10,12 @@ import java.time.DayOfWeek
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
-import kotlin.random.Random
 
-/** Sets one exact alarm for the next clock-in and one for the next clock-out. */
+/**
+ * One exact alarm for the next clock-in and one for the next clock-out.
+ * Each fires at its target time +/- a random variance that is rolled once per day
+ * (so it's stable within a day, different day to day).
+ */
 object Scheduler {
     private const val REQ_IN = 101
     private const val REQ_OUT = 102
@@ -20,8 +23,15 @@ object Scheduler {
     fun scheduleNext(context: Context) {
         val p = Prefs(context)
         if (!p.enabled) { cancel(context); return }
-        setAlarm(context, ClockService.ACTION_IN, REQ_IN, nextWeekdayTime(p.inStart, p.inEnd))
-        setAlarm(context, ClockService.ACTION_OUT, REQ_OUT, nextWeekdayTime(p.outStart, p.outEnd))
+
+        val inAt = nextFire(p.inTarget, p)
+        p.nextInAt = inAt
+        arm(context, ClockService.ACTION_IN, REQ_IN, inAt)
+
+        var outAt = nextFire(p.outTarget, p)
+        if (sameDay(outAt, inAt) && outAt <= inAt) outAt = inAt + 60_000 // keep clock-out after clock-in
+        p.nextOutAt = outAt
+        arm(context, ClockService.ACTION_OUT, REQ_OUT, outAt)
     }
 
     fun cancel(context: Context) {
@@ -30,9 +40,13 @@ object Scheduler {
         am.cancel(pending(context, ClockService.ACTION_OUT, REQ_OUT))
     }
 
-    private fun setAlarm(context: Context, action: String, req: Int, atMillis: Long) {
-        context.getSystemService(AlarmManager::class.java)
-            .setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending(context, action, req))
+    private fun arm(context: Context, action: String, req: Int, atMillis: Long) {
+        val am = context.getSystemService(AlarmManager::class.java)
+        try {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending(context, action, req))
+        } catch (e: SecurityException) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending(context, action, req))
+        }
     }
 
     private fun pending(context: Context, action: String, req: Int): PendingIntent {
@@ -43,21 +57,26 @@ object Scheduler {
         )
     }
 
-    /** Next Mon–Fri day, at a random time inside [start,end], that is still in the future. */
-    private fun nextWeekdayTime(start: String, end: String): Long {
+    /** Next valid day at target ± the day's rolled variance, still in the future. */
+    private fun nextFire(target: String, p: Prefs): Long {
         val zone = ZoneId.systemDefault()
-        val lo = LocalTime.parse(start).toSecondOfDay()
-        val hi = maxOf(LocalTime.parse(end).toSecondOfDay(), lo)
+        val t = try { LocalTime.parse(target) } catch (e: Exception) { LocalTime.of(10, 0) }
         val now = LocalDateTime.now(zone)
-        for (offset in 0..8L) {
-            val d = now.plusDays(offset).toLocalDate()
-            if (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY) continue
-            val sec = if (hi > lo) Random.nextInt(lo, hi + 1) else lo
-            val candidate = d.atTime(LocalTime.ofSecondOfDay(sec.toLong()))
+        for (d in 0..8L) {
+            val date = now.toLocalDate().plusDays(d)
+            if (p.weekdaysOnly && (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY)) continue
+            val offset = p.offsetFor("$date|$target", p.varianceMin)
+            val candidate = date.atTime(t).plusMinutes(offset.toLong())
             if (candidate.isAfter(now.plusSeconds(30))) {
                 return candidate.atZone(zone).toInstant().toEpochMilli()
             }
         }
-        return now.plusDays(3).atZone(zone).toInstant().toEpochMilli() // safety fallback
+        return now.plusDays(3).atZone(zone).toInstant().toEpochMilli()
+    }
+
+    private fun sameDay(a: Long, b: Long): Boolean {
+        val zone = ZoneId.systemDefault()
+        return java.time.Instant.ofEpochMilli(a).atZone(zone).toLocalDate() ==
+            java.time.Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
     }
 }

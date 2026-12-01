@@ -2,41 +2,102 @@ package com.yal.kekaautoclock
 
 import android.content.Context
 import java.time.LocalDate
+import kotlin.random.Random
 
-/** Tiny settings + last-run store. */
+/** All settings, tokens and small state in one place. */
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("keka", Context.MODE_PRIVATE)
 
+    // --- schedule ---
     var enabled: Boolean
         get() = sp.getBoolean("enabled", true)
         set(v) = sp.edit().putBoolean("enabled", v).apply()
 
-    var inStart: String
-        get() = sp.getString("inStart", "09:45")!!
-        set(v) = sp.edit().putString("inStart", v).apply()
-    var inEnd: String
-        get() = sp.getString("inEnd", "10:05")!!
-        set(v) = sp.edit().putString("inEnd", v).apply()
-    var outStart: String
-        get() = sp.getString("outStart", "18:40")!!
-        set(v) = sp.edit().putString("outStart", v).apply()
-    var outEnd: String
-        get() = sp.getString("outEnd", "19:05")!!
-        set(v) = sp.edit().putString("outEnd", v).apply()
+    var weekdaysOnly: Boolean
+        get() = sp.getBoolean("weekdaysOnly", true)
+        set(v) = sp.edit().putBoolean("weekdaysOnly", v).apply()
+
+    /** Target times "HH:mm"; actual fire is target ± variance. */
+    var inTarget: String
+        get() = sp.getString("inTarget", "10:00")!!
+        set(v) = sp.edit().putString("inTarget", v).apply()
+    var outTarget: String
+        get() = sp.getString("outTarget", "18:45")!!
+        set(v) = sp.edit().putString("outTarget", v).apply()
+
+    /** +/- minutes of random spread around each target. */
+    var varianceMin: Int
+        get() = sp.getInt("varianceMin", 10)
+        set(v) = sp.edit().putInt("varianceMin", v.coerceIn(0, 120)).apply()
 
     var comment: String
         get() = sp.getString("comment", "in")!!
         set(v) = sp.edit().putString("comment", v).apply()
 
-    /** yyyy-MM-dd we should skip, or "". */
+    /** yyyy-MM-dd to skip, or "". */
     var skipDate: String
         get() = sp.getString("skipDate", "")!!
         set(v) = sp.edit().putString("skipDate", v).apply()
+
+    fun isSkippedToday(): Boolean = skipDate == LocalDate.now().toString()
+
+    var nextInAt: Long
+        get() = sp.getLong("nextInAt", 0L)
+        set(v) = sp.edit().putLong("nextInAt", v).apply()
+    var nextOutAt: Long
+        get() = sp.getLong("nextOutAt", 0L)
+        set(v) = sp.edit().putLong("nextOutAt", v).apply()
 
     /** "IN|clocked_in|<epochMillis>" */
     var lastResult: String
         get() = sp.getString("lastResult", "")!!
         set(v) = sp.edit().putString("lastResult", v).apply()
 
-    fun isSkippedToday(): Boolean = skipDate == LocalDate.now().toString()
+    // --- session (captured at sign-in) ---
+    var baseUrl: String
+        get() = sp.getString("baseUrl", "")!!
+        set(v) = sp.edit().putString("baseUrl", v).apply()
+    var accessToken: String
+        get() = sp.getString("accessToken", "")!!
+        set(v) = sp.edit().putString("accessToken", v).apply()
+    var refreshToken: String
+        get() = sp.getString("refreshToken", "")!!
+        set(v) = sp.edit().putString("refreshToken", v).apply()
+    var email: String
+        get() = sp.getString("email", "")!!
+        set(v) = sp.edit().putString("email", v).apply()
+
+    val signedIn: Boolean get() = accessToken.isNotBlank()
+
+    fun saveSession(access: String, refresh: String, base: String, emailHint: String?) {
+        sp.edit()
+            .putString("accessToken", access)
+            .putString("refreshToken", refresh)
+            .putString("baseUrl", base.ifBlank { baseUrl })
+            .putString("email", emailHint ?: email)
+            .apply()
+    }
+
+    fun clearSession() {
+        sp.edit().remove("accessToken").remove("refreshToken").remove("email").apply()
+    }
+
+    /**
+     * A random offset in [-variance, +variance] minutes, rolled once per day and remembered,
+     * so the fire time is stable within a day but varies day to day. Keeps the last ~10 days.
+     */
+    fun offsetFor(dayKey: String, variance: Int): Int {
+        if (variance <= 0) return 0
+        val raw = sp.getString("offsets", "")!!
+        val map = raw.split(";").mapNotNull {
+            val p = it.split("=", limit = 2)
+            if (p.size == 2 && p[1].toIntOrNull() != null) p[0] to p[1].toInt() else null
+        }.toMap().toMutableMap()
+        map[dayKey]?.let { return it.coerceIn(-variance, variance) }
+        val rolled = Random.nextInt(-variance, variance + 1)
+        map[dayKey] = rolled
+        val kept = map.entries.sortedByDescending { it.key }.take(10)
+        sp.edit().putString("offsets", kept.joinToString(";") { "${it.key}=${it.value}" }).apply()
+        return rolled
+    }
 }
