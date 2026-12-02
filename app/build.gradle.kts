@@ -50,6 +50,15 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+
+    // Name the APK after the app and version, not Gradle's default app-release.apk.
+    applicationVariants.all {
+        val variant = this
+        outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
+                "keka-autoclock-v${variant.versionName}.apk"
+        }
+    }
 }
 
 dependencies {
