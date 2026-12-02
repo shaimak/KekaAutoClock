@@ -70,7 +70,7 @@ class Prefs(context: Context) {
 
     /** Widget background: 0 solid, 1 light, 2 glass, 3 clear. */
     var widgetBg: Int
-        get() = sp.getInt("widgetBg", 1)
+        get() = sp.getInt("widgetBg", 2)
         set(v) = sp.edit().putInt("widgetBg", v).apply()
 
     var nextInAt: Long

@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
         var menuOpen by remember { mutableStateOf(false) }
         var aboutOpen by remember { mutableStateOf(false) }
         var runsOpen by remember { mutableStateOf(false) }
+        var widgetBgOpen by remember { mutableStateOf(false) }
 
         // Show the result inside the app whenever a run finishes (manual or scheduled).
         val snackbar = remember { SnackbarHostState() }
@@ -169,6 +170,10 @@ class MainActivity : ComponentActivity() {
                                     DropdownMenuItem(
                                         text = { Text("Recent runs") },
                                         onClick = { menuOpen = false; runsOpen = true }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Widget background") },
+                                        onClick = { menuOpen = false; widgetBgOpen = true }
                                     )
                                     DropdownMenuItem(
                                         text = { Text("About and privacy") },
@@ -294,22 +299,6 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.padding(top = 4.dp))
                     }
 
-                    Section {
-                        Text("Widget background", fontWeight = FontWeight.SemiBold, color = KekaNavy)
-                        Text("For the home-screen widget", fontSize = 12.sp, color = KekaGreyText)
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("Solid", "Light", "Glass", "Clear").forEachIndexed { i, label ->
-                                FilterChip(
-                                    selected = widgetBg == i,
-                                    onClick = { widgetBg = i; prefs.widgetBg = i; KekaWidget.refresh(ctx) },
-                                    label = { Text(label, fontSize = 12.sp) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-
                     OutlinedButton(
                         onClick = { startActivity(Intent(ctx, LoginActivity::class.java)) },
                         modifier = Modifier.fillMaxWidth()
@@ -325,6 +314,34 @@ class MainActivity : ComponentActivity() {
 
         if (aboutOpen) AboutDialog { aboutOpen = false }
         if (runsOpen) RunsDialog(runs) { runsOpen = false }
+        if (widgetBgOpen) WidgetBgDialog(
+            current = widgetBg,
+            onSelect = { widgetBg = it; prefs.widgetBg = it; KekaWidget.refresh(ctx) }
+        ) { widgetBgOpen = false }
+    }
+
+    @Composable
+    private fun WidgetBgDialog(current: Int, onSelect: (Int) -> Unit, onClose: () -> Unit) {
+        val options = listOf("Solid", "Light", "Glass", "Clear")
+        AlertDialog(
+            onDismissRequest = onClose,
+            confirmButton = { TextButton(onClick = onClose) { Text("Done") } },
+            title = { Text("Widget background") },
+            text = {
+                Column {
+                    options.forEachIndexed { i, label ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                                .clickable { onSelect(i) }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(label, Modifier.weight(1f), color = KekaNavy)
+                            if (current == i) Text("✓", color = KekaMint, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        )
     }
 
     @Composable
