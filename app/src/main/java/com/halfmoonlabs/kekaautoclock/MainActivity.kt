@@ -54,6 +54,8 @@ private val KekaMint = Color(0xFF1D9E75)
 private val KekaDanger = Color(0xFFFA5F5F)
 private val KekaBg = Color(0xFFF2F3F5)
 private val KekaGreyText = Color(0xFF6B7585)
+private val KekaDisabledBg = Color(0xFFE4E6EA)
+private val KekaDisabledText = Color(0xFF9AA2AD)
 private val MintBg = Color(0xFFE2F3EC)
 private val GreyBg = Color(0xFFECEEF1)
 private val AmberText = Color(0xFFBA7517)
@@ -203,15 +205,25 @@ class MainActivity : ComponentActivity() {
                 ) {
                     StatusCard(signedIn, enabled, live, prefs)
 
+                    // Only the useful direction is tappable. Grey out the one that
+                    // would repeat your current state, so you can't double-punch.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = { runNow(ClockService.ACTION_IN) },
-                            colors = ButtonDefaults.buttonColors(containerColor = KekaMint, contentColor = Color.White),
+                            enabled = live != "in",
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = KekaMint, contentColor = Color.White,
+                                disabledContainerColor = KekaDisabledBg, disabledContentColor = KekaDisabledText
+                            ),
                             modifier = Modifier.weight(1f)
                         ) { Text("Clock in now") }
                         Button(
                             onClick = { runNow(ClockService.ACTION_OUT) },
-                            colors = ButtonDefaults.buttonColors(containerColor = KekaDanger, contentColor = Color.White),
+                            enabled = live != "out",
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = KekaDanger, contentColor = Color.White,
+                                disabledContainerColor = KekaDisabledBg, disabledContentColor = KekaDisabledText
+                            ),
                             modifier = Modifier.weight(1f)
                         ) { Text("Clock out now") }
                     }
