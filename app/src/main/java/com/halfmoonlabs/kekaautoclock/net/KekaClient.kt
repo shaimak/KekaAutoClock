@@ -43,26 +43,34 @@ class KekaClient(private val prefs: Prefs) {
         }
     }
 
-    /** True = clocked in, false = clocked out, null = couldn't tell. */
+    /** True = clocked in, false = clocked out, null = couldn't tell.
+     *  Counts today's punches (ins vs outs). A session is open, so you're clocked
+     *  in, when there's one more in than out. Counting beats trusting the single
+     *  most-recent entry, which picks the wrong direction when an in and an out
+     *  land in the same second (a double-fire) and leaves a session unpaired. */
     fun liveClockedIn(): Boolean? {
         ensureFreshToken()
         return try {
-            val data = get("${prefs.baseUrl}/k/attendance/api/mytime/attendance/attendancedayrequests")
-                ?.optJSONObject("data") ?: return null
-            // Current state is the most recent punch today across all clock-in types.
-            // punchStatus 0 = clocked in, 1 = clocked out. No punches today = clocked out.
-            val lastEntries = listOf(
-                "webclockinLastEntry", "remoteclockinLastEntry", "ondutyLastEntry",
-                "workfromhomeLastEntry", "forgotIdclockinLastEntry"
-            )
-            var latestTs = ""
-            var latestStatus = -1
-            for (k in lastEntries) {
-                val e = data.optJSONObject(k) ?: continue
-                val ts = e.optString("timestamp") // ISO, sorts chronologically as text
-                if (ts > latestTs) { latestTs = ts; latestStatus = e.optInt("punchStatus", -1) }
+            val today = java.time.LocalDate.now().toString() // yyyy-MM-dd
+            val arr = get("${prefs.baseUrl}/k/attendance/api/mytime/attendance/summary?fromDate=$today&toDate=$today")
+                ?.optJSONArray("data") ?: return null
+            // The range can return more than the asked day, so match today's row.
+            var entries: org.json.JSONArray? = null
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                if (row.optString("attendanceDate").startsWith(today)) {
+                    entries = row.optJSONArray("timeEntries"); break
+                }
             }
-            if (latestStatus == -1) false else latestStatus == 0
+            val te = entries ?: return false // no row for today = no punches = clocked out
+            var ins = 0; var outs = 0
+            for (i in 0 until te.length()) {
+                val e = te.optJSONObject(i) ?: continue
+                if (e.optBoolean("isDeleted", false)) continue
+                when (e.optInt("punchStatus", -1)) { 0 -> ins++; 1 -> outs++ } // ignore system/dup statuses
+            }
+            ins > outs
+            // shortcut: today only, so a night shift open across midnight reads as out; revisit if a night-shift user needs it
         } catch (e: Exception) {
             null
         }
