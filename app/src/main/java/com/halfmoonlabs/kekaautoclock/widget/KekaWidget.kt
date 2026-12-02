@@ -80,7 +80,14 @@ class KekaWidget : AppWidgetProvider() {
                 else -> { status = "Keka Auto Clock"; sub = "Tap to open" }
             }
 
+            val bg = when (p.widgetBg) {
+                2 -> R.drawable.widget_bg_glass
+                3 -> R.drawable.widget_bg_clear
+                1 -> R.drawable.widget_bg_light
+                else -> R.drawable.widget_bg
+            }
             val views = RemoteViews(context.packageName, R.layout.widget_keka).apply {
+                setInt(R.id.widget_root, "setBackgroundResource", bg)
                 setTextViewText(R.id.widget_status, status)
                 setTextViewText(R.id.widget_sub, sub ?: "")
                 setViewVisibility(R.id.widget_sub, if (sub != null) View.VISIBLE else View.GONE)

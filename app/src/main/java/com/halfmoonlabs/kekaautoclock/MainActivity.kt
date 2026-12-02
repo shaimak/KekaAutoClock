@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
         var comment by remember { mutableStateOf(prefs.comment) }
         var skipHolidays by remember(tick) { mutableStateOf(prefs.skipHolidays) }
         var holidayCount by remember(tick) { mutableStateOf(prefs.holidayDates.size) }
+        var widgetBg by remember(tick) { mutableStateOf(prefs.widgetBg) }
         var menuOpen by remember { mutableStateOf(false) }
         var aboutOpen by remember { mutableStateOf(false) }
         var runsOpen by remember { mutableStateOf(false) }
@@ -291,6 +292,22 @@ class MainActivity : ComponentActivity() {
                         )
                         Text("Added when you clock in", fontSize = 12.sp, color = KekaGreyText,
                             modifier = Modifier.padding(top = 4.dp))
+                    }
+
+                    Section {
+                        Text("Widget background", fontWeight = FontWeight.SemiBold, color = KekaNavy)
+                        Text("For the home-screen widget", fontSize = 12.sp, color = KekaGreyText)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("Solid", "Light", "Glass", "Clear").forEachIndexed { i, label ->
+                                FilterChip(
+                                    selected = widgetBg == i,
+                                    onClick = { widgetBg = i; prefs.widgetBg = i; KekaWidget.refresh(ctx) },
+                                    label = { Text(label, fontSize = 12.sp) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
 
                     OutlinedButton(

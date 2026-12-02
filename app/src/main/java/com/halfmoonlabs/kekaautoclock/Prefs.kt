@@ -68,6 +68,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("lastClockedIn", -1)
         set(v) = sp.edit().putInt("lastClockedIn", v).apply()
 
+    /** Widget background: 0 solid, 1 light, 2 glass, 3 clear. */
+    var widgetBg: Int
+        get() = sp.getInt("widgetBg", 1)
+        set(v) = sp.edit().putInt("widgetBg", v).apply()
+
     var nextInAt: Long
         get() = sp.getLong("nextInAt", 0L)
         set(v) = sp.edit().putLong("nextInAt", v).apply()
