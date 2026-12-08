@@ -21,10 +21,11 @@ class ClockService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val ctx = applicationContext
         val action = intent?.getStringExtra(EXTRA_ACTION) ?: ACTION_IN
+        val auto = intent?.getBooleanExtra(EXTRA_AUTO, false) ?: false
         startForeground(SERVICE_ID, Notifier.working(this, action))
         Thread {
             val result = try {
-                KekaClient(Prefs(ctx)).run(action)
+                KekaClient(Prefs(ctx)).run(action, auto)
             } catch (e: Exception) {
                 "failed"
             }
@@ -51,6 +52,7 @@ class ClockService : Service() {
 
     companion object {
         const val EXTRA_ACTION = "action"
+        const val EXTRA_AUTO = "auto"
         const val ACTION_IN = "IN"
         const val ACTION_OUT = "OUT"
         private const val SERVICE_ID = 42

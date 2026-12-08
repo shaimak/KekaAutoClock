@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
         var variance by remember { mutableStateOf(prefs.varianceMin.toString()) }
         var comment by remember { mutableStateOf(prefs.comment) }
         var skipHolidays by remember(tick) { mutableStateOf(prefs.skipHolidays) }
+        var skipLeaves by remember(tick) { mutableStateOf(prefs.skipLeaves) }
         var holidayCount by remember(tick) { mutableStateOf(prefs.holidayDates.size) }
         var widgetBg by remember(tick) { mutableStateOf(prefs.widgetBg) }
         var menuOpen by remember { mutableStateOf(false) }
@@ -269,6 +270,14 @@ class MainActivity : ComponentActivity() {
                                     scope.launch { tick++; snackbar.showSnackbar(msg) }
                                 }
                             } else Scheduler.scheduleNext(ctx)
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        SwitchRow(
+                            "Skip approved leave",
+                            if (skipLeaves) "On. Won't auto clock on a leave day" else "Auto clock runs even on leave days",
+                            skipLeaves
+                        ) {
+                            skipLeaves = it; prefs.skipLeaves = it
                         }
                     }
 
@@ -502,6 +511,7 @@ class MainActivity : ComponentActivity() {
             "already_out" -> "Already clocked out, nothing changed"
             "not_logged_in" -> "Sign in needed. Tap Sign in to Keka."
             "status_failed" -> "Couldn't check your status. Try again."
+            "on_leave" -> "On leave today, so auto clock was skipped"
             else -> if (action == "IN") "Couldn't clock in" else "Couldn't clock out"
         }
     }

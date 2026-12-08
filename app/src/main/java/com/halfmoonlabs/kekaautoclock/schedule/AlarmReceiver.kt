@@ -18,7 +18,9 @@ class AlarmReceiver : BroadcastReceiver() {
         }
         ContextCompat.startForegroundService(
             context,
-            Intent(context, ClockService::class.java).putExtra(ClockService.EXTRA_ACTION, action)
+            Intent(context, ClockService::class.java)
+                .putExtra(ClockService.EXTRA_ACTION, action)
+                .putExtra(ClockService.EXTRA_AUTO, true)
         )
         // ClockService re-arms the next alarm when it finishes.
     }

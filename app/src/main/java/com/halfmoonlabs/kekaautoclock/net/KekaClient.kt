@@ -20,14 +20,17 @@ import java.util.TimeZone
  * Uses the stored OAuth tokens; no WebView, no password. Call off the main thread.
  *
  * run() result: clocked_in | clocked_out | already_in | already_out |
- *               not_logged_in | status_failed | failed
+ *               not_logged_in | status_failed | failed | on_leave
  */
 class KekaClient(private val prefs: Prefs) {
 
-    /** Full flow for one scheduled/manual punch. action = "IN" or "OUT". */
-    fun run(action: String): String {
+    /** Full flow for one punch. action = "IN" or "OUT".
+     *  auto = true for a scheduled punch; only those skip a day you're on approved leave.
+     *  Manual taps (app buttons, widget) always go through. */
+    fun run(action: String, auto: Boolean = false): String {
         if (!prefs.signedIn || prefs.baseUrl.isBlank()) return "not_logged_in"
         ensureFreshToken()
+        if (auto && prefs.skipLeaves && onLeaveToday() == true) return "on_leave"
         val wantIn = action == "IN"
 
         val inNow = liveClockedIn() ?: return "status_failed" // fail safe: never punch unconfirmed
@@ -75,6 +78,39 @@ class KekaClient(private val prefs: Prefs) {
             null
         }
     }
+
+    /** True = an approved leave is in effect for this punch right now (skip the auto punch),
+     *  false = no such leave, null = couldn't tell. Reads the same day summary as the status check.
+     *  A full-day leave takes the whole day; a part-day leave counts only while its window covers now. */
+    fun onLeaveToday(): Boolean? {
+        ensureFreshToken()
+        return try {
+            val today = java.time.LocalDate.now().toString()
+            val arr = get("${prefs.baseUrl}/k/attendance/api/mytime/attendance/summary?fromDate=$today&toDate=$today")
+                ?.optJSONArray("data") ?: return null
+            var details: org.json.JSONArray? = null
+            for (i in 0 until arr.length()) {
+                val row = arr.optJSONObject(i) ?: continue
+                if (row.optString("attendanceDate").startsWith(today)) { details = row.optJSONArray("leaveDetails"); break }
+            }
+            val d = details ?: return false // no leave on today's row = not on leave
+            val now = java.time.LocalDateTime.now()
+            for (i in 0 until d.length()) {
+                val e = d.optJSONObject(i) ?: continue
+                if (e.optBoolean("isHourlyLeave", false)) continue // a short hourly leave doesn't take the day
+                val start = parseLocal(e.optString("startTime")) ?: continue
+                val end = parseLocal(e.optString("endTime")) ?: continue
+                val fullDay = java.time.Duration.between(start, end).toHours() >= 7
+                if (fullDay || (!now.isBefore(start) && !now.isAfter(end))) return true // whole day, or we're inside a part-day leave
+            }
+            false
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun parseLocal(ts: String): java.time.LocalDateTime? =
+        try { java.time.LocalDateTime.parse(ts.take(19)) } catch (e: Exception) { null }
 
     /** Upcoming non-floater holiday dates "yyyy-MM-dd", or null if it couldn't fetch. */
     fun fetchHolidays(): List<String>? {

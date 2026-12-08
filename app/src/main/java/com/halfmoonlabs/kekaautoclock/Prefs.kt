@@ -52,6 +52,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("skipHolidays", false)
         set(v) = sp.edit().putBoolean("skipHolidays", v).apply()
 
+    var skipLeaves: Boolean
+        get() = sp.getBoolean("skipLeaves", true)
+        set(v) = sp.edit().putBoolean("skipLeaves", v).apply()
+
     /** Upcoming holiday dates "yyyy-MM-dd" to auto-skip. */
     var holidayDates: Set<String>
         get() = sp.getString("holidayDates", "")!!.split("\n").filter { it.isNotBlank() }.toSet()

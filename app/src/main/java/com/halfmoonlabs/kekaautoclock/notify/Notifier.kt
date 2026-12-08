@@ -48,6 +48,7 @@ object Notifier {
             "already_in" -> "👍 Already clocked in" to "You were already clocked in, so nothing changed."
             "already_out" -> "👍 Already clocked out" to "You were already clocked out, so nothing changed."
             "not_logged_in" -> "🔑 Sign in needed" to "Open the app and sign in so it can clock you in."
+            "on_leave" -> "🌴 On leave" to "You're on approved leave today, so auto clock was skipped."
             else -> (if (isIn) "⚠️ Couldn't clock in" else "⚠️ Couldn't clock out") to
                 "Clock ${if (isIn) "in" else "out"} on Keka yourself when you can."
         }
