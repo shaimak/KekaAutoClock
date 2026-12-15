@@ -56,14 +56,22 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("skipLeaves", true)
         set(v) = sp.edit().putBoolean("skipLeaves", v).apply()
 
+    /** The date we last found you on approved leave ("yyyy-MM-dd"), so the widget/home can show it. */
+    var leaveDate: String
+        get() = sp.getString("leaveDate", "")!!
+        set(v) = sp.edit().putString("leaveDate", v).apply()
+
+    fun isOnLeaveToday(): Boolean = skipLeaves && leaveDate == LocalDate.now().toString()
+
     /** Upcoming holiday dates "yyyy-MM-dd" to auto-skip. */
     var holidayDates: Set<String>
         get() = sp.getString("holidayDates", "")!!.split("\n").filter { it.isNotBlank() }.toSet()
         set(v) = sp.edit().putString("holidayDates", v.joinToString("\n")).apply()
 
-    var holidaysSyncedAt: Long
-        get() = sp.getLong("holidaysSyncedAt", 0L)
-        set(v) = sp.edit().putLong("holidaysSyncedAt", v).apply()
+    /** True when the last holiday sync failed, so the UI can show a retry note. */
+    var holidaySyncFailed: Boolean
+        get() = sp.getBoolean("holidaySyncFailed", false)
+        set(v) = sp.edit().putBoolean("holidaySyncFailed", v).apply()
 
     fun isHoliday(date: LocalDate): Boolean = skipHolidays && holidayDates.contains(date.toString())
 
@@ -101,12 +109,14 @@ class Prefs(context: Context) {
 
     /** Clock time "HH:mm" of the most recent run whose result is in [results], or null. */
     fun lastTimeFor(results: Set<String>): String? {
+        val today = LocalDate.now()
         for (r in runs) {
             val p = r.split("|")
             if (p.size >= 3 && p[1] in results) {
                 val t = Instant.ofEpochMilli(p[2].toLongOrNull() ?: continue)
                     .atZone(ZoneId.systemDefault())
-                return "%02d:%02d".format(t.hour, t.minute)
+                // The newest match is first, so if it isn't today, there's no clock today to show.
+                return if (t.toLocalDate() == today) "%02d:%02d".format(t.hour, t.minute) else null
             }
         }
         return null
@@ -155,7 +165,7 @@ class Prefs(context: Context) {
         map[dayKey]?.let { return it.coerceIn(-variance, variance) }
         val rolled = Random.nextInt(-variance, variance + 1)
         map[dayKey] = rolled
-        val kept = map.entries.sortedByDescending { it.key }.take(10)
+        val kept = map.entries.sortedByDescending { it.key }.take(20) // 2 keys/day → ~10 days
         sp.edit().putString("offsets", kept.joinToString(";") { "${it.key}=${it.value}" }).apply()
         return rolled
     }

@@ -67,6 +67,7 @@ class KekaWidget : AppWidgetProvider() {
             var showIn = false
             var showOut = false
             var dot = GREY
+            val onLeave = p.isOnLeaveToday()
 
             when {
                 !p.signedIn -> { status = "Sign in"; sub = "Tap to open Keka Auto Clock" }
@@ -75,6 +76,7 @@ class KekaWidget : AppWidgetProvider() {
                     sub = p.lastTimeFor(setOf("clocked_in", "already_in"))?.let { "since $it" }
                     showOut = true; dot = GREEN
                 }
+                onLeave -> { status = "On leave"; sub = "Auto off today, tap to clock in"; showIn = true }
                 offReason != null -> { status = offReason; sub = "No clock in today" }
                 p.lastClockedIn == 0 -> { status = "Clocked out"; sub = null; showIn = true }
                 else -> { status = "Keka Auto Clock"; sub = "Tap to open" }

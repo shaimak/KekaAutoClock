@@ -19,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.halfmoonlabs.kekaautoclock.Prefs
 import com.halfmoonlabs.kekaautoclock.net.Jwt
 import com.halfmoonlabs.kekaautoclock.schedule.Scheduler
+import com.halfmoonlabs.kekaautoclock.widget.KekaWidget
 import org.json.JSONObject
 
 /**
@@ -105,6 +106,7 @@ class LoginActivity : Activity() {
             captured = true
             Prefs(this).saveSession(access, json.optString("r"), origin, Jwt.email(access))
             Scheduler.scheduleNext(this)
+            KekaWidget.refresh(this)
             Toast.makeText(this, "Signed in", Toast.LENGTH_SHORT).show()
             finish()
         }

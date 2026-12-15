@@ -15,6 +15,7 @@ import com.halfmoonlabs.kekaautoclock.login.LoginActivity
 object Notifier {
     private const val CH_ONGOING = "keka_ongoing"
     private const val CH_RESULT = "keka_result"
+    private const val RESULT_ID = 7 // one id for results, so the newest replaces the last instead of stacking
 
     private fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -70,7 +71,6 @@ object Notifier {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
-        context.getSystemService(NotificationManager::class.java)
-            .notify((System.currentTimeMillis() % 100000).toInt(), n)
+        context.getSystemService(NotificationManager::class.java).notify(RESULT_ID, n)
     }
 }

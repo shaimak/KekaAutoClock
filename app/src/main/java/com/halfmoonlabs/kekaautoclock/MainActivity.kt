@@ -83,7 +83,8 @@ class MainActivity : ComponentActivity() {
         ) {
             notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        Scheduler.scheduleNext(this)
+        // Don't arm alarms until signed in, so a brand-new user gets no "sign in needed" at 10am.
+        if (Prefs(this).signedIn) Scheduler.scheduleNext(this)
         setContent { App() }
     }
 
@@ -113,6 +114,7 @@ class MainActivity : ComponentActivity() {
         var skipHolidays by remember(tick) { mutableStateOf(prefs.skipHolidays) }
         var skipLeaves by remember(tick) { mutableStateOf(prefs.skipLeaves) }
         var holidayCount by remember(tick) { mutableStateOf(prefs.holidayDates.size) }
+        var holidayFailed by remember(tick) { mutableStateOf(prefs.holidaySyncFailed) }
         var widgetBg by remember(tick) { mutableStateOf(prefs.widgetBg) }
         var menuOpen by remember { mutableStateOf(false) }
         var aboutOpen by remember { mutableStateOf(false) }
@@ -146,18 +148,29 @@ class MainActivity : ComponentActivity() {
             onDispose { prefs.shared.unregisterOnSharedPreferenceChangeListener(l) }
         }
 
-        // Live clocked-in state, checked when the screen opens.
+        // Live clocked-in state and leave state, checked when the screen opens.
         var live by remember(tick) { mutableStateOf(if (signedIn) "loading" else "signedout") }
+        var onLeave by remember(tick) { mutableStateOf(prefs.isOnLeaveToday()) }
         LaunchedEffect(tick, signedIn) {
             if (!signedIn) { live = "signedout"; return@LaunchedEffect }
             live = "loading"
-            val r = withContext(Dispatchers.IO) {
-                runCatching { KekaClient(prefs).liveClockedIn() }.getOrNull()
-            }
+            val client = KekaClient(prefs)
+            val r = withContext(Dispatchers.IO) { runCatching { client.liveClockedIn() }.getOrNull() }
+            val lv = withContext(Dispatchers.IO) { runCatching { client.onLeaveToday() }.getOrNull() }
             live = when (r) { true -> "in"; false -> "out"; else -> "unknown" }
-            // Keep the widget in step with what the app just learned.
+            // Keep the widget and home in step with what the app just learned.
             when (r) { true -> prefs.lastClockedIn = 1; false -> prefs.lastClockedIn = 0; else -> {} }
-            if (r != null) KekaWidget.refresh(ctx)
+            if (lv != null) {
+                prefs.leaveDate = if (lv) LocalDate.now().toString() else ""
+                onLeave = prefs.isOnLeaveToday()
+            }
+            if (r != null || lv != null) KekaWidget.refresh(ctx)
+        }
+        // Retry a failed holiday sync quietly when the screen opens.
+        LaunchedEffect(signedIn) {
+            if (signedIn && prefs.skipHolidays && prefs.holidaySyncFailed) {
+                syncHolidays { _, _ -> scope.launch { tick++ } }
+            }
         }
 
         val scheme = lightColorScheme(
@@ -209,7 +222,10 @@ class MainActivity : ComponentActivity() {
                                             onClick = {
                                                 menuOpen = false
                                                 prefs.clearSession()
+                                                prefs.lastClockedIn = -1
+                                                prefs.leaveDate = ""
                                                 Scheduler.cancel(ctx)
+                                                KekaWidget.refresh(ctx)
                                                 tick++
                                             }
                                         )
@@ -225,14 +241,14 @@ class MainActivity : ComponentActivity() {
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    StatusCard(signedIn, enabled, live, prefs)
+                    StatusCard(signedIn, enabled, live, onLeave, prefs)
 
                     // Only the useful direction is tappable. Grey out the one that
                     // would repeat your current state, so you can't double-punch.
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = { runNow(ClockService.ACTION_IN) },
-                            enabled = live != "in",
+                            enabled = live == "out",
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = KekaMint, contentColor = Color.White,
                                 disabledContainerColor = KekaDisabledBg, disabledContentColor = KekaDisabledText
@@ -241,7 +257,7 @@ class MainActivity : ComponentActivity() {
                         ) { Text("Clock in now") }
                         Button(
                             onClick = { runNow(ClockService.ACTION_OUT) },
-                            enabled = live != "out",
+                            enabled = live == "in",
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = KekaDanger, contentColor = Color.White,
                                 disabledContainerColor = KekaDisabledBg, disabledContentColor = KekaDisabledText
@@ -266,6 +282,7 @@ class MainActivity : ComponentActivity() {
                             if (skipped) "On. Turns off again tomorrow" else "For a holiday or a day off", skipped
                         ) {
                             skipped = it; prefs.skipDate = if (it) LocalDate.now().toString() else ""
+                            tick++ // refresh the status card so it reflects the skip
                         }
                         Spacer(Modifier.height(4.dp))
                         // The three set-once rules fold into one row you expand when you need them.
@@ -301,6 +318,7 @@ class MainActivity : ComponentActivity() {
                                     "Skip holidays",
                                     when {
                                         !skipHolidays -> "Skip company holidays automatically"
+                                        holidayFailed -> "On. Couldn't sync, will retry on the next run"
                                         holidayCount > 0 -> "On. $holidayCount upcoming holidays synced"
                                         else -> "On. Syncing holidays"
                                     },
@@ -309,8 +327,8 @@ class MainActivity : ComponentActivity() {
                                     skipHolidays = it; prefs.skipHolidays = it
                                     if (it) {
                                         showBanner("Syncing holidays", true)
-                                        syncHolidays { msg ->
-                                            scope.launch { tick++; showBanner(msg, true) }
+                                        syncHolidays { ok, msg ->
+                                            scope.launch { tick++; showBanner(msg, ok) }
                                         }
                                     } else Scheduler.scheduleNext(ctx)
                                 }
@@ -369,11 +387,6 @@ class MainActivity : ComponentActivity() {
                         onClick = { startActivity(Intent(ctx, LoginActivity::class.java)) },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(if (signedIn) "Sign in to Keka again" else "Sign in to Keka") }
-
-                    Text(
-                        "Going on leave? Turn off automatic clock in and out ahead of time.",
-                        fontSize = 12.sp, color = KekaGreyText
-                    )
                 }
             }
             SaveBanner(bannerMsg, bannerOk, Modifier.align(Alignment.TopCenter))
@@ -413,7 +426,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun StatusCard(signedIn: Boolean, enabled: Boolean, live: String, prefs: Prefs) {
+    private fun StatusCard(signedIn: Boolean, enabled: Boolean, live: String, onLeave: Boolean, prefs: Prefs) {
         val title: String
         val green: Boolean
         when {
@@ -432,6 +445,8 @@ class MainActivity : ComponentActivity() {
         val sub = when {
             !signedIn -> "Sign in to Keka to get started"
             !enabled -> "Auto clock is off"
+            onLeave -> "On leave today, auto clock paused"
+            prefs.isSkippedToday() -> "Skipped today, auto resumes tomorrow"
             live == "in" -> "Auto clock on" + fmtNextClause("out", prefs.nextOutAt)
             live == "out" -> "Auto clock on" + fmtNextClause("in", prefs.nextInAt)
             else -> "Auto clock on"
@@ -461,8 +476,11 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(this@MainActivity, LoginActivity::class.java))
             })
             if (!notifOn()) add(Issue("Turn on notifications", "So you see each result") {
-                if (Build.VERSION.SDK_INT >= 33) notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                else openAppSettings()
+                // Only reachable on SDK 33+. If the system will still show the dialog, ask;
+                // otherwise it's permanently denied, so send the user to settings (a dead re-ask).
+                if (shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
+                    notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else openNotificationSettings()
             })
             if (!isIgnoringBattery()) add(Issue("Allow background running", "Alarms may be delayed") {
                 requestIgnoreBattery()
@@ -505,6 +523,7 @@ class MainActivity : ComponentActivity() {
             "already_out" -> "Skipped, already clocked out"
             "not_logged_in" -> "Sign in needed"
             "status_failed" -> "Couldn't check status"
+            "on_leave" -> "Didn't clock in, on leave"
             else -> if (action == "IN") "Couldn't clock in" else "Couldn't clock out"
         }
         val when0 = p.getOrNull(2)?.toLongOrNull()?.let { fmtWhen(it) } ?: ""
@@ -666,19 +685,18 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Fetch upcoming holidays off the main thread, store them, and re-arm the alarms. */
-    private fun syncHolidays(onDone: (String) -> Unit) {
+    private fun syncHolidays(onDone: (Boolean, String) -> Unit) {
         Thread {
             val prefs = Prefs(this)
             val dates = KekaClient(prefs).fetchHolidays()
-            val msg = if (dates == null) {
-                "Couldn't sync holidays. Try again."
-            } else {
-                prefs.holidayDates = dates.toSet()
-                prefs.holidaysSyncedAt = System.currentTimeMillis()
+            val ok = dates != null
+            val msg = if (!ok) "Couldn't sync holidays" else {
+                prefs.holidayDates = dates!!.toSet()
                 Scheduler.scheduleNext(this)
                 "Synced ${dates.size} upcoming holidays"
             }
-            runOnUiThread { onDone(msg) }
+            prefs.holidaySyncFailed = !ok
+            runOnUiThread { onDone(ok, msg) }
         }.start()
     }
 
@@ -710,5 +728,14 @@ class MainActivity : ComponentActivity() {
 
     private fun openAppSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    }
+
+    private fun openNotificationSettings() {
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            )
+        }.onFailure { openAppSettings() }
     }
 }

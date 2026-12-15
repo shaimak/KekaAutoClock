@@ -37,12 +37,20 @@ class ClockService : Service() {
                 "clocked_out", "already_out" -> 0
                 else -> p.lastClockedIn
             }
+            // Remember a leave day for the widget/home; a real punch clears it.
+            p.leaveDate = when (result) {
+                "on_leave" -> java.time.LocalDate.now().toString()
+                "clocked_in", "clocked_out", "already_in", "already_out" -> ""
+                else -> p.leaveDate
+            }
             Notifier.result(ctx, action, result)
             KekaWidget.refresh(ctx)
             Scheduler.scheduleNext(ctx)
             // Keep the holiday list current without extra wake-ups (runs at most twice a weekday).
-            if (p.skipHolidays) KekaClient(p).fetchHolidays()?.let {
-                p.holidayDates = it.toSet(); p.holidaysSyncedAt = System.currentTimeMillis()
+            if (p.skipHolidays) {
+                val dates = KekaClient(p).fetchHolidays()
+                if (dates != null) { p.holidayDates = dates.toSet(); p.holidaySyncFailed = false }
+                else p.holidaySyncFailed = true
             }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()

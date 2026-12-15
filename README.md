@@ -13,14 +13,16 @@ Works with **any `*.keka.com`** — you just sign in and the app remembers your 
 - The short-lived access token is **auto-refreshed** in the background using the refresh token, so you only have to sign in again rarely (when the refresh token finally expires). A **"Sign-in needed"** notification tells you when.
 
 ### Notifications
-Clocked in ✓ · Clocked out ✓ · Skipped (already done) · Sign-in needed · Couldn't clock in/out (also if the status check fails — it never punches without confirming your state).
+Clocked in ✓ · Clocked out ✓ · Skipped (already done) · On leave (auto skipped) · Sign-in needed · Couldn't clock in/out (also if the status check fails — it never punches without confirming your state). The latest result replaces the previous one instead of stacking up.
 
 ### Settings
-- **On/Off** master switch — for a planned holiday/leave, turn it Off in advance; it stays off until you turn it back on.
-- **Weekdays only (Mon–Fri)** — a tick, default on.
+- **Automatic clock in and out** — the master switch.
 - **Skip today** — one tap for a surprise day off; resets at midnight.
+- **Auto-skip rules** (tap to expand): **Weekdays only** (Mon–Fri, default on), **Skip holidays** (auto-syncs your company holidays from Keka), and **Skip approved leave** (default on — skips the automatic punch on a day you have approved leave on Keka; your manual buttons still work).
 - **Target times + variance** — set a clock-in / clock-out *target* and a **± minutes** spread. e.g. 10:00 ± 15 fires randomly in 09:45–10:15, a different minute each day (rolled once per day).
 - **Clock-in comment** — default `in`, editable. No comment on clock-out.
+
+The home screen also has **Clock in now / Clock out now** buttons (the one matching your current state is greyed out), and a home-screen **widget** with a single clock button. Saves and results appear as a green banner that slides in from the top.
 
 ## Battery
 
@@ -41,7 +43,7 @@ Needs the Android SDK. `./gradlew assembleDebug` → `app/build/outputs/apk/debu
 ## How the API part works
 
 From the stored token, it calls Keka's own web endpoints:
-- `GET  <your-keka>/k/attendance/api/mytime/attendance/attendancedayrequests` → current state from the most recent punch (`webclockinLastEntry.punchStatus`, 0 in / 1 out)
+- `GET  <your-keka>/k/attendance/api/mytime/attendance/summary?fromDate=<today>&toDate=<today>` → current state by counting today's punches (more ins than outs = still clocked in); the same response also carries your approved-leave info for the day
 - `POST <your-keka>/k/attendance/api/mytime/attendance/webclockin` with `{ note, originalPunchStatus: 0=in / 1=out, locationAddress: null }`
 - Token refresh: `POST <issuer>/connect/token` (`grant_type=refresh_token`), issuer + client id decoded from the JWT.
 
@@ -49,10 +51,10 @@ These are the same calls Keka's web app makes. Tokens live in the app's private 
 
 _The API + token-refresh approach was learned from [yshplsngh/auto-keka](https://github.com/yshplsngh/auto-keka); this is an independent implementation._
 
-## Planned (V2)
-- **Auto-sync holidays & leaves** from Keka at sign-in and auto-pause on those days (no manual Skip).
+## Planned
 - **"You didn't clock out" reminder** when paused/off but still clocked in.
-- Home-screen **widget** for one-tap clock in/out.
+
+(Auto-skip for holidays and approved leave, and the home-screen widget, are now built.)
 
 ## Privacy
 
