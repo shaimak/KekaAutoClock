@@ -14,11 +14,17 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -40,6 +46,7 @@ import com.halfmoonlabs.kekaautoclock.net.KekaClient
 import com.halfmoonlabs.kekaautoclock.schedule.Scheduler
 import com.halfmoonlabs.kekaautoclock.widget.KekaWidget
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -56,6 +63,7 @@ private val KekaBg = Color(0xFFF2F3F5)
 private val KekaGreyText = Color(0xFF6B7585)
 private val KekaDisabledBg = Color(0xFFE4E6EA)
 private val KekaDisabledText = Color(0xFF9AA2AD)
+private val KekaBanner = Color(0xFF148F6F)
 private val MintBg = Color(0xFFE2F3EC)
 private val GreyBg = Color(0xFFECEEF1)
 private val AmberText = Color(0xFFBA7517)
@@ -110,15 +118,28 @@ class MainActivity : ComponentActivity() {
         var aboutOpen by remember { mutableStateOf(false) }
         var runsOpen by remember { mutableStateOf(false) }
         var widgetBgOpen by remember { mutableStateOf(false) }
+        var rulesOpen by remember { mutableStateOf(false) }
 
-        // Show the result inside the app whenever a run finishes (manual or scheduled).
-        val snackbar = remember { SnackbarHostState() }
+        // A green banner slides in from the top to confirm a save or a run, then clears itself.
+        var bannerMsg by remember { mutableStateOf("") }
+        var bannerOk by remember { mutableStateOf(true) }
+        var bannerAt by remember { mutableStateOf(0L) }
         val scope = rememberCoroutineScope()
+        val showBanner: (String, Boolean) -> Unit = { msg, ok ->
+            bannerMsg = msg; bannerOk = ok; bannerAt = System.currentTimeMillis()
+        }
+        LaunchedEffect(bannerAt) {
+            if (bannerAt == 0L) return@LaunchedEffect
+            delay(2200); bannerMsg = ""
+        }
+        // Show the result inside the app whenever a run finishes (manual or scheduled).
         DisposableEffect(Unit) {
             val l = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                 if (key == "lastResult") scope.launch {
                     tick++
-                    snackbar.showSnackbar(snackbarFor(prefs.lastResult))
+                    val res = prefs.lastResult.split("|").getOrNull(1) ?: ""
+                    val good = res in listOf("clocked_in", "clocked_out", "already_in", "already_out", "on_leave")
+                    showBanner(snackbarFor(prefs.lastResult), good)
                 }
             }
             prefs.shared.registerOnSharedPreferenceChangeListener(l)
@@ -144,9 +165,9 @@ class MainActivity : ComponentActivity() {
         )
 
         MaterialTheme(colorScheme = scheme) {
+          Box(Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = KekaBg,
-                snackbarHost = { SnackbarHost(snackbar) },
                 topBar = {
                     Surface(color = KekaPurple) {
                         Row(
@@ -241,43 +262,67 @@ class MainActivity : ComponentActivity() {
                         }
                         Spacer(Modifier.height(4.dp))
                         SwitchRow(
-                            "Weekdays only",
-                            if (weekdays) "Skips Saturday and Sunday" else "Runs every day", weekdays
-                        ) {
-                            weekdays = it; prefs.weekdaysOnly = it; Scheduler.scheduleNext(ctx)
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        SwitchRow(
                             "Skip today",
                             if (skipped) "On. Turns off again tomorrow" else "For a holiday or a day off", skipped
                         ) {
                             skipped = it; prefs.skipDate = if (it) LocalDate.now().toString() else ""
                         }
                         Spacer(Modifier.height(4.dp))
-                        SwitchRow(
-                            "Skip holidays",
-                            when {
-                                !skipHolidays -> "Skip company holidays automatically"
-                                holidayCount > 0 -> "On. $holidayCount upcoming holidays synced"
-                                else -> "On. Syncing holidays"
-                            },
-                            skipHolidays
-                        ) {
-                            skipHolidays = it; prefs.skipHolidays = it
-                            if (it) {
-                                scope.launch { snackbar.showSnackbar("Syncing holidays") }
-                                syncHolidays { msg ->
-                                    scope.launch { tick++; snackbar.showSnackbar(msg) }
-                                }
-                            } else Scheduler.scheduleNext(ctx)
+                        // The three set-once rules fold into one row you expand when you need them.
+                        val onRules = buildList {
+                            if (weekdays) add("weekends")
+                            if (skipHolidays) add("holidays")
+                            if (skipLeaves) add("leave")
                         }
-                        Spacer(Modifier.height(4.dp))
-                        SwitchRow(
-                            "Skip approved leave",
-                            if (skipLeaves) "On. Won't auto clock on a leave day" else "Auto clock runs even on leave days",
-                            skipLeaves
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+                                .clickable { rulesOpen = !rulesOpen }.padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            skipLeaves = it; prefs.skipLeaves = it
+                            Column(Modifier.weight(1f)) {
+                                Text("Auto-skip rules", fontSize = 15.sp, color = KekaNavy)
+                                Text(
+                                    if (onRules.isEmpty()) "None on" else "Skips " + onRules.joinToString(", "),
+                                    fontSize = 12.sp, color = KekaGreyText
+                                )
+                            }
+                            Text(if (rulesOpen) "▲" else "▼", fontSize = 13.sp, color = KekaGreyText)
+                        }
+                        AnimatedVisibility(rulesOpen) {
+                            Column {
+                                SwitchRow(
+                                    "Weekdays only",
+                                    if (weekdays) "Skips Saturday and Sunday" else "Runs every day", weekdays
+                                ) {
+                                    weekdays = it; prefs.weekdaysOnly = it; Scheduler.scheduleNext(ctx)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                SwitchRow(
+                                    "Skip holidays",
+                                    when {
+                                        !skipHolidays -> "Skip company holidays automatically"
+                                        holidayCount > 0 -> "On. $holidayCount upcoming holidays synced"
+                                        else -> "On. Syncing holidays"
+                                    },
+                                    skipHolidays
+                                ) {
+                                    skipHolidays = it; prefs.skipHolidays = it
+                                    if (it) {
+                                        showBanner("Syncing holidays", true)
+                                        syncHolidays { msg ->
+                                            scope.launch { tick++; showBanner(msg, true) }
+                                        }
+                                    } else Scheduler.scheduleNext(ctx)
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                SwitchRow(
+                                    "Skip approved leave",
+                                    if (skipLeaves) "On. Won't auto clock on a leave day" else "Auto clock runs even on leave days",
+                                    skipLeaves
+                                ) {
+                                    skipLeaves = it; prefs.skipLeaves = it
+                                }
+                            }
                         }
                     }
 
@@ -287,14 +332,14 @@ class MainActivity : ComponentActivity() {
                         TimeRow("Clock in time", inTarget) {
                             pickTime(inTarget) {
                                 inTarget = it; prefs.inTarget = it; Scheduler.scheduleNext(ctx)
-                                scope.launch { snackbar.showSnackbar("Clock-in time saved") }
+                                showBanner("Clock-in time saved", true)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
                         TimeRow("Clock out time", outTarget) {
                             pickTime(outTarget) {
                                 outTarget = it; prefs.outTarget = it; Scheduler.scheduleNext(ctx)
-                                scope.launch { snackbar.showSnackbar("Clock-out time saved") }
+                                showBanner("Clock-out time saved", true)
                             }
                         }
                         Spacer(Modifier.height(12.dp))
@@ -331,6 +376,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+            SaveBanner(bannerMsg, bannerOk, Modifier.align(Alignment.TopCenter))
+          }
         }
 
         if (aboutOpen) AboutDialog { aboutOpen = false }
@@ -525,6 +572,27 @@ class MainActivity : ComponentActivity() {
         ) {
             Text(label, fontSize = 15.sp, color = KekaNavy, modifier = Modifier.weight(1f))
             Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = KekaPurple)
+        }
+    }
+
+    @Composable
+    private fun SaveBanner(message: String, ok: Boolean, modifier: Modifier = Modifier) {
+        AnimatedVisibility(
+            visible = message.isNotBlank(),
+            enter = slideInVertically { -it } + fadeIn(),
+            exit = slideOutVertically { -it } + fadeOut(),
+            modifier = modifier.statusBarsPadding().padding(top = 60.dp, start = 12.dp, end = 12.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(if (ok) KekaBanner else KekaDanger)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (ok) "✓" else "!", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(10.dp))
+                Text(message, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            }
         }
     }
 
