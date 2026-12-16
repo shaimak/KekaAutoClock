@@ -15,14 +15,14 @@ val hasReleaseKey = keystoreProps.containsKey("storeFile")
 
 android {
     namespace = "com.halfmoonlabs.kekaautoclock"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.halfmoonlabs.kekaautoclock"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 12
-        versionName = "0.12"
+        targetSdk = 36
+        versionCode = 13
+        versionName = "0.13"
     }
 
     signingConfigs {
