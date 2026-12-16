@@ -33,7 +33,7 @@ object Notifier {
         val what = if (action == ClockService.ACTION_IN) "Clocking in" else "Clocking out"
         return NotificationCompat.Builder(context, CH_ONGOING)
             .setSmallIcon(R.drawable.ic_stat_clock)
-            .setContentTitle("Keka Auto Clock")
+            .setContentTitle("Auto Clock for Keka")
             .setContentText(what)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)

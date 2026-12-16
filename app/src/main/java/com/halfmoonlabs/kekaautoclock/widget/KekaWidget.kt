@@ -62,7 +62,7 @@ class KekaWidget : AppWidgetProvider() {
                 else -> null
             }
 
-            var status = "Keka Auto Clock"
+            var status = "Auto Clock for Keka"
             var sub: String? = "Tap to open"
             var showIn = false
             var showOut = false
@@ -70,7 +70,7 @@ class KekaWidget : AppWidgetProvider() {
             val onLeave = p.isOnLeaveToday()
 
             when {
-                !p.signedIn -> { status = "Sign in"; sub = "Tap to open Keka Auto Clock" }
+                !p.signedIn -> { status = "Sign in"; sub = "Tap to open Auto Clock for Keka" }
                 p.lastClockedIn == 1 -> {
                     status = "Clocked in"
                     sub = p.lastTimeFor(setOf("clocked_in", "already_in"))?.let { "since $it" }
@@ -79,7 +79,7 @@ class KekaWidget : AppWidgetProvider() {
                 onLeave -> { status = "On leave"; sub = "Auto off today, tap to clock in"; showIn = true }
                 offReason != null -> { status = offReason; sub = "No clock in today" }
                 p.lastClockedIn == 0 -> { status = "Clocked out"; sub = null; showIn = true }
-                else -> { status = "Keka Auto Clock"; sub = "Tap to open" }
+                else -> { status = "Auto Clock for Keka"; sub = "Tap to open" }
             }
 
             val bg = when (p.widgetBg) {

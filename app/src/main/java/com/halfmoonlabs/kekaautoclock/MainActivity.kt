@@ -188,7 +188,7 @@ class MainActivity : ComponentActivity() {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "Keka Auto Clock",
+                                "Auto Clock for Keka",
                                 color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f).padding(vertical = 16.dp)
                             )
@@ -541,9 +541,9 @@ class MainActivity : ComponentActivity() {
             title = { Text("About") },
             text = {
                 Text(
-                    "Keka Auto Clock, version " + appVersion() + ".\n\n" +
-                        "Your privacy: this app does not collect, send, or share any of your data. " +
-                        "Your Keka sign in is kept only on this phone, and it is used only to clock you in " +
+                    "Auto Clock for Keka, version " + appVersion() + ".\n\n" +
+                        "Your privacy: the developer of this app does not collect or receive any of your data. " +
+                        "Your Keka sign-in is kept only on this phone and is used only to clock you in " +
                         "and out on Keka's own web pages. Nothing is sent anywhere else. " +
                         "There are no ads, no analytics, and no tracking."
                 )
